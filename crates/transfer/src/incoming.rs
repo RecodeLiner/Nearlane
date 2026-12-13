@@ -1,4 +1,4 @@
-//! Explicit private receiver. The worker owns trust, consent, IO and staging.
+//! Explicitly scoped receiver. The worker owns trust, consent, IO and staging.
 use nearlane_core::Text;
 #[cfg(test)]
 mod tests;
@@ -15,6 +15,7 @@ use nearlane_protocol::{
 };
 use rand::RngCore as _;
 use std::{
+    collections::HashMap,
     fmt,
     net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream},
     path::PathBuf,
@@ -27,15 +28,29 @@ use std::{
 pub const RECEIVE_PORT: u16 = 7364;
 const MAX_RECEIVE_BYTES: u64 = nearlane_core::MAX_FILE_BYTES;
 
-/// Details exposed only after account-backed live mutual private verification.
+/// Pending offer. Unpaired transfers always require manual code comparison.
 #[derive(Clone)]
 pub struct IncomingOffer {
-    /// Authenticated decrypted certificate name, never a plaintext advertisement.
+    /// Authenticated name, empty for an unpaired peer.
     pub sender: String,
-    /// Validated single basename, rendered as plain text in the UI.
+    /// A comparison code is never proof of account ownership.
+    pub code: Option<u16>,
+    /// First validated basename; the decision always covers all files.
     pub name: String,
-    /// Proposed size, bounded by the shared per-file policy.
+    /// Total number of files covered by this decision.
+    pub count: usize,
+    /// Aggregate size, bounded by the shared transfer policy.
     pub bytes: u64,
+}
+impl IncomingOffer {
+    /// Show the scope of consent even when a notification has only one line.
+    pub fn label(&self) -> Text {
+        if self.count == 1 {
+            Text::literal(&self.name)
+        } else {
+            Text::with_args("Files: %1", [Text::literal(self.count)])
+        }
+    }
 }
 impl fmt::Debug for IncomingOffer {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -53,7 +68,7 @@ pub enum ReceivePhase {
     Negotiating,
     /// Checking an incoming connection's account-backed keys.
     Verifying,
-    /// A verified offer is waiting for explicit local approval.
+    /// A validated offer is waiting for the local policy decision.
     AwaitingConsent,
     /// Streaming an approved file into private temporary storage.
     Receiving {
@@ -80,9 +95,9 @@ impl ReceivePhase {
                 Text::new("Establishing the incoming encrypted Nearby connection…")
             }
             Self::Verifying => Text::new("Verifying the incoming device's private keys…"),
-            Self::AwaitingConsent => {
-                Text::new("A verified own device wants to send a file. Accept or decline below.")
-            }
+            Self::AwaitingConsent => Text::new(
+                "A verified own device wants to send files. Accept or decline the entire transfer.",
+            ),
             Self::Receiving { bytes, total } => Text::with_args(
                 "Receiving %1 of %2 bytes…",
                 [Text::literal(bytes), Text::literal(total)],
@@ -106,6 +121,8 @@ pub enum ReceiveFailure {
     Untrusted,
     /// Unsupported, malformed or out-of-sequence input.
     Protocol,
+    /// The peer proposed an unsupported set of attachments.
+    UnsupportedOffer,
     /// The incoming offer was explicitly declined.
     Declined,
     /// Explicit cancellation or sign-out.
@@ -116,6 +133,13 @@ pub enum ReceiveFailure {
     File,
     /// IO stopped before successful persistence.
     Connection,
+    /// Files already published before a batch was interrupted.
+    Partial {
+        /// Count of completed files.
+        saved: usize,
+        /// Count originally accepted.
+        total: usize,
+    },
     /// Background worker could not start or stopped unexpectedly.
     Worker,
 }
@@ -139,8 +163,10 @@ impl ReceiveFailure {
             Self::Untrusted => Text::new(
                 "The incoming device could not be privately verified. No file was accepted.",
             ),
-            Self::Protocol => Text::new("An unsupported incoming transfer was rejected."),
-            Self::Declined => Text::new("Incoming file declined. No file was saved."),
+            Self::Protocol | Self::UnsupportedOffer => {
+                Text::new("An unsupported incoming transfer was rejected.")
+            }
+            Self::Declined => Text::new("Transfer declined. No files were saved."),
             Self::Cancelled => Text::new(
                 "Reception stopped. Incomplete temporary files are removed; completed files are kept.",
             ),
@@ -153,6 +179,10 @@ impl ReceiveFailure {
             Self::Connection => {
                 Text::new("The incoming connection stopped before the file was saved.")
             }
+            Self::Partial { saved, total } => Text::with_args(
+                "Transfer interrupted. Files saved: %1 of %2.",
+                [Text::literal(saved), Text::literal(total)],
+            ),
             Self::Worker => Text::new("The receiver worker stopped unexpectedly."),
         }
     }
@@ -168,14 +198,15 @@ struct State {
     phase: ReceivePhase,
     offer: Option<IncomingOffer>,
 }
-/// One explicitly enabled single-file receiving session. Drop cancels, shuts
+/// One explicitly enabled receiving session. Drop cancels, shuts
 /// down established IO and withdraws the advertisement as the worker finishes.
 pub struct ReceiveJob {
+    public: bool,
     stop: Cancellation,
     socket: Arc<Mutex<Option<TcpStream>>>,
     state: Arc<Mutex<State>>,
     decisions: mpsc::SyncSender<bool>,
-    result: mpsc::Receiver<Result<ReceivedFile, ReceiveFailure>>,
+    result: mpsc::Receiver<Result<Vec<ReceivedFile>, ReceiveFailure>>,
 }
 impl fmt::Debug for ReceiveJob {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -197,6 +228,18 @@ impl ReceiveJob {
         port: u16,
     ) -> Result<Self, ReceiveFailure> {
         validate_identity(&identity, &certificates)?;
+        Self::spawn(Trust::Own(identity, certificates), directory, port)
+    }
+    /// Explicit, one-shot public reception. Never selected on a private verification failure.
+    pub fn start_public(directory: PathBuf, port: u16) -> Result<Self, ReceiveFailure> {
+        Self::spawn(Trust::Public, directory, port)
+    }
+    /// Public sessions may never use the saved auto-accept preference.
+    pub fn is_public(&self) -> bool {
+        self.public
+    }
+    fn spawn(trust: Trust, directory: PathBuf, port: u16) -> Result<Self, ReceiveFailure> {
+        let public = matches!(trust, Trust::Public);
         let listener =
             TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).map_err(|_| ReceiveFailure::Listen)?;
         listener
@@ -215,8 +258,7 @@ impl ReceiveJob {
         let (decisions, input) = mpsc::sync_channel(1);
         let (tx, result) = mpsc::channel();
         let context = Context {
-            identity,
-            certificates,
+            trust,
             directory,
             stop: stop.clone(),
             state: Arc::clone(&state),
@@ -231,6 +273,7 @@ impl ReceiveJob {
             })
             .map_err(|_| ReceiveFailure::Worker)?;
         Ok(Self {
+            public,
             stop,
             socket,
             state,
@@ -245,11 +288,11 @@ impl ReceiveJob {
             .map(|s| s.phase)
             .unwrap_or(ReceivePhase::Starting)
     }
-    /// Verified metadata awaiting explicit consent; never an unverified offer.
+    /// Validated metadata; public peers still require manual code comparison.
     pub fn offer(&self) -> Option<IncomingOffer> {
         self.state.lock().ok().and_then(|s| s.offer.clone())
     }
-    /// First decision wins, and decisions outside a verified pending offer fail.
+    /// Only decide a pending offer. Never auto-approve a public session.
     pub fn decide(&self, accept: bool) -> bool {
         self.state
             .lock()
@@ -267,7 +310,7 @@ impl ReceiveJob {
         }
     }
     /// Terminal saved-file result; a lost outgoing ACK cannot undo persistence.
-    pub fn poll(&self) -> Option<Result<ReceivedFile, ReceiveFailure>> {
+    pub fn poll(&self) -> Option<Result<Vec<ReceivedFile>, ReceiveFailure>> {
         match self.result.try_recv() {
             Ok(r) => Some(r),
             Err(mpsc::TryRecvError::Empty) => None,
@@ -291,9 +334,12 @@ fn validate_identity(
     }
     Ok(())
 }
+enum Trust {
+    Own(OwnDeviceIdentity, Vec<Arc<RemoteCertificate>>),
+    Public,
+}
 struct Context {
-    identity: OwnDeviceIdentity,
-    certificates: Vec<Arc<RemoteCertificate>>,
+    trust: Trust,
     directory: PathBuf,
     stop: Cancellation,
     state: Arc<Mutex<State>>,
@@ -313,7 +359,7 @@ impl Context {
         listener: TcpListener,
         port: u16,
         socket: &Mutex<Option<TcpStream>>,
-    ) -> Result<ReceivedFile, ReceiveFailure> {
+    ) -> Result<Vec<ReceivedFile>, ReceiveFailure> {
         std::fs::create_dir_all(&self.directory).map_err(|_| ReceiveFailure::File)?;
         let mut bytes = [0; 4];
         rand::rngs::OsRng
@@ -321,9 +367,19 @@ impl Context {
             .map_err(|_| ReceiveFailure::Worker)?;
         let alphabet = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
         let endpoint = bytes.map(|b| alphabet[b as usize % alphabet.len()]);
-        let advertisement =
-            PrivateAdvertisement::start(endpoint, self.identity.advertisement, port)
-                .map_err(|_| ReceiveFailure::Advertisement)?;
+        let advertisement = match &self.trust {
+            Trust::Own(identity, _) => {
+                PrivateAdvertisement::start(endpoint, identity.advertisement, port)
+            }
+            Trust::Public => {
+                let mut random = [0; 16];
+                rand::rngs::OsRng
+                    .try_fill_bytes(&mut random)
+                    .map_err(|_| ReceiveFailure::Worker)?;
+                PrivateAdvertisement::start_public(endpoint, random, port)
+            }
+        }
+        .map_err(|_| ReceiveFailure::Advertisement)?;
         let announcement = Instant::now() + Duration::from_secs(5);
         loop {
             if self.stop.is_cancelled() {
@@ -346,7 +402,9 @@ impl Context {
             if self.stop.is_cancelled() {
                 return Err(ReceiveFailure::Cancelled);
             }
-            validate_identity(&self.identity, &self.certificates)?;
+            if let Trust::Own(identity, certificates) = &self.trust {
+                validate_identity(identity, certificates)?;
+            }
             match listener.accept() {
                 Ok((stream, addr)) => {
                     if !matches!(addr.ip(), IpAddr::V4(v) if v.is_private() || v.is_link_local()) {
@@ -355,6 +413,12 @@ impl Context {
                     attempts += 1;
                     let copy = stream.try_clone().map_err(|_| ReceiveFailure::Connection)?;
                     *socket.lock().map_err(|_| ReceiveFailure::Worker)? = Some(copy);
+                    if matches!(self.trust, Trust::Public) {
+                        // One connection per explicit public window; withdraw before blocking IO.
+                        drop(advertisement);
+                        drop(listener);
+                        return self.receive(stream);
+                    }
                     let outcome = self.receive(stream);
                     if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some()
                         && let Err(error) = &outcome
@@ -362,9 +426,6 @@ impl Context {
                         eprintln!("receiver: rejected {error:?}");
                     }
                     *socket.lock().map_err(|_| ReceiveFailure::Worker)? = None;
-                    if self.stop.is_cancelled() {
-                        return Err(ReceiveFailure::Cancelled);
-                    }
                     match outcome {
                         Err(
                             ReceiveFailure::Untrusted
@@ -385,7 +446,7 @@ impl Context {
         }
         Err(ReceiveFailure::TimedOut)
     }
-    fn receive(&self, stream: TcpStream) -> Result<ReceivedFile, ReceiveFailure> {
+    fn receive(&self, stream: TcpStream) -> Result<Vec<ReceivedFile>, ReceiveFailure> {
         self.phase(ReceivePhase::Negotiating);
         stream
             .set_nodelay(true)
@@ -398,59 +459,51 @@ impl Context {
                 _ => ReceiveFailure::Connection,
             })?;
         self.phase(ReceivePhase::Verifying);
-        let (remote, sender) =
-            match_incoming(&info, &self.certificates).ok_or(ReceiveFailure::Untrusted)?;
         let mut session = Session::new(channel, self.stop.clone());
-        session
-            .verify(&self.identity.certificate, &remote, PeerRole::Receiver)
-            .map_err(|_| ReceiveFailure::Untrusted)?;
-        if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
-            eprintln!("receiver: mutual private verification passed");
-        }
+        let (sender, code) = match &self.trust {
+            Trust::Own(identity, certificates) => {
+                let (remote, sender) =
+                    match_incoming(&info, certificates).ok_or(ReceiveFailure::Untrusted)?;
+                session
+                    .verify(&identity.certificate, &remote, PeerRole::Receiver)
+                    .map_err(|_| ReceiveFailure::Untrusted)?;
+                if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
+                    eprintln!("receiver: mutual private verification passed");
+                }
+                (sender, None)
+            }
+            Trust::Public => (
+                String::new(),
+                Some(session.pair_by_code().map_err(protocol)?),
+            ),
+        };
         session.begin_receive_consent();
         let introduction = session.read_bytes().map_err(protocol)?;
         if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
             eprintln!("receiver: {}", wire::diagnostic_share_shape(&introduction));
         }
-        let ShareMessage::Introduction(offer) =
-            wire::decode_share(&introduction).map_err(|error| {
-                if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
-                    eprintln!("receiver: introduction decoder rejected {error:?}");
-                }
-                ReceiveFailure::Protocol
-            })?
-        else {
-            return Err(ReceiveFailure::Protocol);
-        };
-        if offer.size > MAX_RECEIVE_BYTES
-            || offer.payload_id == 0
-            || crate::validate_filename(&offer.name).is_err()
-        {
+        let (offers, total) = parse_offer(&introduction).map_err(|error| {
             if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
-                eprintln!(
-                    "receiver: offer policy size_limit={} zero_payload_id={} invalid_filename={}",
-                    offer.size > MAX_RECEIVE_BYTES,
-                    offer.payload_id == 0,
-                    crate::validate_filename(&offer.name).is_err()
-                );
+                eprintln!("receiver: introduction rejected {error:?}");
             }
-            let _ = session.send_bytes(
-                wire::encode_share(&ShareMessage::Rejected)
-                    .map_err(|_| ReceiveFailure::Protocol)?,
-            );
-            return Err(ReceiveFailure::Protocol);
-        }
+            if let Ok(rejection) = wire::encode_share(&ShareMessage::Rejected) {
+                let _ = session.send_bytes(rejection);
+            }
+            ReceiveFailure::UnsupportedOffer
+        })?;
         {
             let mut s = self.state.lock().map_err(|_| ReceiveFailure::Worker)?;
             s.offer = Some(IncomingOffer {
                 sender,
-                name: offer.name.clone(),
-                bytes: offer.size,
+                code,
+                name: offers[0].name.clone(),
+                count: offers.len(),
+                bytes: total,
             });
             s.phase = ReceivePhase::AwaitingConsent;
         }
         self.phase(ReceivePhase::AwaitingConsent);
-        let accepted = self.consent(&mut session, &offer)?;
+        let accepted = self.consent(&mut session, &offers)?;
         if !accepted {
             let _ = session.send_bytes(
                 wire::encode_share(&ShareMessage::Rejected)
@@ -461,8 +514,37 @@ impl Context {
         if self.stop.is_cancelled() {
             return Err(ReceiveFailure::Cancelled);
         }
-        let mut sink = FileSink::new(&offer, &self.directory, MAX_RECEIVE_BYTES)
-            .map_err(|_| ReceiveFailure::File)?;
+        let mut saved = Vec::with_capacity(offers.len());
+        if let Err(error) = self.receive_files(&mut session, &offers, total, &mut saved) {
+            return Err(if saved.is_empty() {
+                error
+            } else {
+                ReceiveFailure::Partial {
+                    saved: saved.len(),
+                    total: offers.len(),
+                }
+            });
+        }
+        session.finish();
+        Ok(saved)
+    }
+
+    fn receive_files(
+        &self,
+        session: &mut Session,
+        offers: &[crate::FileOffer],
+        total: u64,
+        saved: &mut Vec<ReceivedFile>,
+    ) -> Result<(), ReceiveFailure> {
+        // Bound open temporary files by the validated introduction count. Completed
+        // IDs are removed, so late chunks cannot reopen a published destination.
+        let mut sinks = HashMap::with_capacity(offers.len());
+        for offer in offers {
+            let sink = FileSink::new(offer, &self.directory, MAX_RECEIVE_BYTES)
+                .map_err(|_| ReceiveFailure::File)?;
+            sinks.insert(offer.payload_id, sink);
+        }
+        let mut bytes = 0;
         session
             .send_bytes(
                 wire::encode_share(&ShareMessage::Accepted)
@@ -470,16 +552,13 @@ impl Context {
             )
             .map_err(protocol)?;
         session.begin_file_transfer();
-        self.phase(ReceivePhase::Receiving {
-            bytes: 0,
-            total: offer.size,
-        });
-        loop {
+        self.phase(ReceivePhase::Receiving { bytes, total });
+        while !sinks.is_empty() {
             match session.next().map_err(protocol)? {
                 Event::Ack(_) => {}
                 Event::Bytes(bytes) => match wire::decode_share(&bytes) {
                     Ok(ShareMessage::Accepted) => {}
-                    Ok(ShareMessage::Introduction(repeated)) if repeated == offer => {}
+                    Ok(ShareMessage::Introduction(repeated)) if repeated == offers => {}
                     Ok(ShareMessage::Cancel | ShareMessage::Rejected) => {
                         return Err(ReceiveFailure::Cancelled);
                     }
@@ -487,34 +566,38 @@ impl Context {
                     _ => return Err(ReceiveFailure::Protocol),
                 },
                 Event::File(chunk) => {
+                    let sink = sinks.get_mut(&chunk.id).ok_or(ReceiveFailure::Protocol)?;
                     let done = sink.apply(&chunk).map_err(|error| match error {
                         TransferError::Io(_) => ReceiveFailure::File,
                         _ => ReceiveFailure::Protocol,
                     })?;
                     session.file_progress();
-                    self.phase(ReceivePhase::Receiving {
-                        bytes: chunk.offset + chunk.body.len() as u64,
-                        total: offer.size,
-                    });
+                    bytes += chunk.body.len() as u64;
+                    self.phase(ReceivePhase::Receiving { bytes, total });
                     if done {
-                        break;
+                        if self.stop.is_cancelled() {
+                            return Err(ReceiveFailure::Cancelled);
+                        }
+                        let sink = sinks.remove(&chunk.id).ok_or(ReceiveFailure::Protocol)?;
+                        if sinks.is_empty() {
+                            self.phase(ReceivePhase::Saving);
+                        }
+                        saved.push(sink.finish_unique().map_err(|_| ReceiveFailure::File)?);
+                        // A lost final receipt cannot undo successful persistence.
+                        let ack = session.acknowledge_file(chunk.id);
+                        if !sinks.is_empty() {
+                            ack.map_err(protocol)?;
+                        }
                     }
                 }
             }
         }
-        if self.stop.is_cancelled() {
-            return Err(ReceiveFailure::Cancelled);
-        }
-        self.phase(ReceivePhase::Saving);
-        let saved = sink.finish().map_err(|_| ReceiveFailure::File)?;
-        let _ = session.acknowledge_file(offer.payload_id);
-        session.finish();
-        Ok(saved)
+        Ok(())
     }
     fn consent(
         &self,
         session: &mut Session,
-        offer: &crate::FileOffer,
+        offer: &[crate::FileOffer],
     ) -> Result<bool, ReceiveFailure> {
         let deadline = Instant::now() + Duration::from_secs(60);
         let mut ping = Instant::now();
@@ -534,6 +617,20 @@ impl Context {
         }
         Ok(false)
     }
+}
+fn parse_offer(bytes: &[u8]) -> Result<(Vec<crate::FileOffer>, u64), wire::WireError> {
+    let ShareMessage::Introduction(files) = wire::decode_share(bytes)? else {
+        return Err(wire::WireError::Unsupported);
+    };
+    let mut total = 0u64;
+    for file in &files {
+        crate::validate_filename(&file.name).map_err(|_| wire::WireError::Invalid)?;
+        total = total
+            .checked_add(file.size)
+            .filter(|n| *n <= MAX_RECEIVE_BYTES)
+            .ok_or(wire::WireError::Size)?;
+    }
+    Ok((files, total))
 }
 fn protocol(error: TransferError) -> ReceiveFailure {
     match error {

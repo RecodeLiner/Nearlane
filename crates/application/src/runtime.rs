@@ -65,8 +65,8 @@ impl Runtime {
         if self.live && self.service.received_count() > received_before {
             let tr = |s| crate::i18n::translate(self.preferences.language, "Backend", s);
             nearlane_platform::notifications::file_saved(
-                tr("File received"),
-                tr("The file was saved to the selected folder."),
+                tr("Incoming transfer"),
+                crate::i18n::render(self.preferences.language, self.service.receive_text()),
             );
         }
         self.notifications
@@ -106,6 +106,27 @@ impl Runtime {
                 let _ = self.service.prepare_own_devices();
             }
             Command::FindOwnDevices => self.service.find_own_devices(),
+            Command::FindPublicDevices => {
+                if self.live {
+                    self.service.find_public_devices();
+                }
+            }
+            Command::StopPublicSearch => self.service.stop_public_search(),
+            Command::ReceivePublic => {
+                if self.live {
+                    self.service.receive_public_once();
+                }
+            }
+            Command::StopPublic => self.service.stop_public_receiving(),
+            Command::SendPublic {
+                index,
+                devices_revision,
+            } => {
+                if self.live && self.devices_revision == devices_revision {
+                    self.service.send_public_file(index);
+                }
+            }
+            Command::ConfirmCode(id) => self.service.confirm_outgoing(id),
             Command::CancelDiscovery => self.service.cancel_discovery(),
             Command::ImportConfiguration(path) => {
                 let result = self

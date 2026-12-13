@@ -98,6 +98,54 @@ pub fn verify_proof(
     Ok(())
 }
 
+/// Decimal comparison code for an explicitly unpaired Quick Share session.
+/// Google Nearby sharing/share_session.cc uses signed Java bytes and signed remainder.
+pub fn comparison_code(token: &[u8]) -> u16 {
+    let (mut value, mut power) = (0i32, 1);
+    for &byte in token {
+        value = (value + i32::from(byte as i8) * power) % 9973;
+        power = power * 31 % 9973;
+    }
+    value.unsigned_abs() as u16
+}
+
+/// Unpaired peers send fresh random placeholders, never a private certificate.
+pub fn unpaired_proof(random: &[u8; 78]) -> Vec<u8> {
+    let proof = Encryption {
+        signed: Some(random[..72].to_vec()),
+        hash: Some(random[72..].to_vec()),
+        ..Default::default()
+    };
+    frame(3, Some(proof.encode_to_vec()), None)
+}
+
+/// Check only the unpaired envelope. This does not authenticate a peer.
+pub fn unpaired_response(bytes: &[u8]) -> Result<Vec<u8>, PairError> {
+    let proof = Encryption::decode(body(bytes, 3)?.as_slice()).map_err(|_| PairError::Invalid)?;
+    if proof.signed.is_none_or(|s| !(1..=80).contains(&s.len()))
+        || proof.hash.is_none_or(|s| s.len() != 6)
+        || proof.qr.is_some()
+        || proof.optional_signed.is_some_and(|s| s.len() > 80)
+    {
+        return Err(PairError::Invalid);
+    }
+    Ok(frame(
+        4,
+        None,
+        Some(ResultFrame { status: Some(3) }.encode_to_vec()),
+    ))
+}
+
+/// Require an explicit UNABLE result on the code-comparison path only.
+pub fn require_unpaired(bytes: &[u8]) -> Result<(), PairError> {
+    let result = ResultFrame::decode(body(bytes, 4)?.as_slice()).map_err(|_| PairError::Invalid)?;
+    if result.status == Some(3) {
+        Ok(())
+    } else {
+        Err(PairError::Rejected)
+    }
+}
+
 /// Encode sharing PAIRED_KEY_RESULT without fabricating an OS identity.
 pub fn encode_result(success: bool) -> Vec<u8> {
     frame(
@@ -259,6 +307,15 @@ mod tests {
             ),
             Err(PairError::Expired)
         );
+    }
+    #[test]
+    fn unpaired_and_trusted_results_are_not_interchangeable() {
+        let response = unpaired_response(&unpaired_proof(&[5; 78])).unwrap();
+        assert!(require_unpaired(&response).is_ok());
+        assert!(require_success(&response).is_err());
+        assert!(require_unpaired(&encode_result(true)).is_err());
+        assert!(require_unpaired(&encode_result(false)).is_err());
+        assert_eq!(comparison_code(&[1, 255]), 30);
     }
     #[test]
     fn rejects_conflicting_frames_unable_and_missing_confirmation() {

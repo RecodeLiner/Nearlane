@@ -14,8 +14,7 @@ impl Default for Transfers {
             source: None,
             job: None,
             completed: false,
-            message: "Choose a file and send it to a discovered own device. One file up to 64 GiB."
-                .into(),
+            message: "Choose a file and a nearby device.".into(),
         }
     }
 }
@@ -46,7 +45,7 @@ impl Transfers {
             self.completed = result.is_ok();
             self.message = match result {
                 Ok(summary) => Text::with_args(
-                    "The verified receiving device acknowledged %1 bytes.",
+                    "The receiving device acknowledged %1 bytes.",
                     [Text::literal(summary.bytes)],
                 ),
                 Err(error) => error.text(),

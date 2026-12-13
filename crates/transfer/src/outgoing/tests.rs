@@ -94,6 +94,9 @@ fn roundtrip(
         else {
             panic!("expected introduction")
         };
+        let [offer] = offer.as_slice() else {
+            panic!("expected one file")
+        };
         if matches!(behavior, Behavior::Reject) {
             session
                 .send_bytes(wire::encode_share(&ShareMessage::Rejected).unwrap())
@@ -113,7 +116,7 @@ fn roundtrip(
         session
             .send_bytes(wire::encode_share(&ShareMessage::Accepted).unwrap())
             .unwrap();
-        let mut sink = FileSink::new(&offer, directory.path(), MAX_OUTGOING_BYTES).unwrap();
+        let mut sink = FileSink::new(offer, directory.path(), MAX_OUTGOING_BYTES).unwrap();
         let mut chunks = 0;
         loop {
             match session.next().unwrap() {
@@ -238,6 +241,8 @@ fn cancellation_interrupts_waiting_acceptance_without_file_payload() {
         started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
         let (_, result) = mpsc::channel();
         let job = SendJob {
+            public: false,
+            comparison: Arc::default(),
             cancellation,
             socket,
             progress: Arc::new(Mutex::new(SendProgress::default())),

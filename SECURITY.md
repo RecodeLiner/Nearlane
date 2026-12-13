@@ -84,13 +84,37 @@ from restoring it. Provider-wide revocation is not performed as ordinary logout.
 
 The file engine uses pinned public Google UKEY2/D2D sources with RustCrypto.
 Framing bounds apply before allocation; a failed integrity/sequence check makes
-the channel unusable. The explicit outgoing operation connects only to a recently
+the channel unusable.
+
+### Explicit unpaired LAN sessions
+
+The public browser is a separate, user-initiated two-minute DNS-SD search.
+Displayed names and advertised endpoints are untrusted. Choosing a public target
+reveals the generic name Nearlane and sends file metadata over the encrypted
+but not yet authenticated channel. Do not select sensitive filenames for
+untrusted recipients. No public receiver is started by searching or sending.
+
+Public reception advertises Nearlane with random metadata for one connection
+(up to ten minutes), not an account identifier or hostname. Any LAN peer can
+consume that opportunity, including by disconnecting. No automatic retry into
+public visibility is allowed. Only an explicitly configured private receiver
+can resume in the background. Public peers exchange random paired-key fields
+and UNABLE, not SUCCESS. The four-digit comparison code is derived from the
+UKEY2 session using signed byte arithmetic as in Google's Nearby
+`sharing/share_session.cc`. It is not proof of account ownership. Compare both
+screens independently and decline mismatches. Public receiving requires a
+manual in-app decision; auto-approval and notification actions are disabled.
+Sending requires local confirmation and remote acceptance before file content.
+
+### Own devices
+
+The private outgoing operation connects only to a recently
 certificate-matched own-device candidate and requires mutual role-bound paired-key
 verification. It does not authenticate arbitrary Google contacts. The desktop
 advertises an own-device-only receiver after authorized private setup by default;
 reception can be disabled in settings. No plaintext device name is published.
 
-Explicit device search browses only the NearbySharing DNS-SD service
+Explicit private device search browses only the NearbySharing DNS-SD service
 for 20 seconds, with limits of 1024 events and 32 candidate endpoints. It does not
 make TCP connections, register a service or open a file receiver. The initial
 adapter retains private/link-local IPv4 candidates only. Sharing advertisement
@@ -114,12 +138,15 @@ sender/receiver roles, plus explicit successful peer results. Credentials are
 synthetic and locally distributed by the harness. This tests the new verifier
 and frame shapes, not Google-backed peer identity or a full Android connection.
 
-The incoming worker accepts private/link-local IPv4 peers only and requires
+The private incoming worker accepts private/link-local IPv4 peers only and requires
 matched active own-device metadata plus full mutual private proofs. Only then
 may the introduction and a local consent prompt be displayed. No file content
-is accepted before the policy decision, and one file up to 64 GiB is supported.
+is accepted before the policy decision. A single decision covers the entire
+validated file list (up to 256 files, 64 GiB total, 64 KiB control limit).
+Completed files are published individually without replacement; conflicting
+names receive numbered suffixes. Partial transfers retain only completed files.
 The desktop defaults to automatic approval of verified own-device offers;
-optional per-file confirmation uses the same decision gate. The listener
+optional per-transfer confirmation uses the same decision gate. The listener
 uses a ten-minute waiting window, sixteen attempt bound, fifteen-second absolute
 preflight budget and sixty-second consent window. Each session has its own
 socket/cancellation/decision state; late decisions cannot authorize a new session.

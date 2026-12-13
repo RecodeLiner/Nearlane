@@ -34,7 +34,7 @@ export component SettingsPage inherits ScrollView {
             }
             Setting {
                 title: I18n.tr("Ask before receiving");
-                description: I18n.tr("Show Accept and Decline buttons in the window and notification.");
+                description: I18n.tr("Applies to your devices only. Other senders always require code comparison.");
                 checked: root.state.confirm-each-file;
                 toggled(value) => { Actions.receiving(root.state.background-receiving,value); }
             }
@@ -50,7 +50,7 @@ export component SettingsPage inherits ScrollView {
             Heading { text: I18n.tr("Google account"); }
             Body { text: root.state.account-status; }
             Body { text: root.state.saved-login-status; }
-            Body { text: I18n.tr("Use the same account on your phone and computer. Nearlane remembers your sign-in in the system credential store."); }
+            Body { text: I18n.tr("Optional. Sign in only for private sharing with your own devices. Nearby sharing with a comparison code works without Google."); }
             if !root.state.account-authorized : VerticalLayout {
                 spacing: 12px;
                 HorizontalLayout {
@@ -99,7 +99,7 @@ export component SettingsPage inherits ScrollView {
                 }
             }
         }
-        Body { text: I18n.tr("Experimental version: one file up to 64 GiB, over Wi-Fi on the same network. Bluetooth helps discovery; Contacts mode is not available yet. Use a test account for testing."); }
+        Body { text: I18n.tr("Experimental version: receive up to 256 files or send one file, up to 64 GiB per transfer over Wi-Fi on the same network. Bluetooth helps discovery; Contacts mode is not available yet. Use a test account for testing."); }
         Body { text: I18n.tr("Uses a locally imported Quick Share configuration; that name may appear on the consent page. Nearlane is an independent project, not affiliated with Google or Samsung."); }
         HorizontalLayout { alignment: start; OutlineButton { horizontal-stretch: 0; text: I18n.tr("About Nearlane"); clicked => { Actions.about(); } } }
     }

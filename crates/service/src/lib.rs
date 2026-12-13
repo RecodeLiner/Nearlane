@@ -24,6 +24,11 @@ pub struct Service {
     account: Account,
     private_setup_started: bool,
     discovery: Discovery,
+    public_watch: Option<(
+        nearlane_discovery::Watch<nearlane_discovery::PublicDevice>,
+        std::time::Instant,
+    )>,
+    public_devices: Vec<nearlane_discovery::PublicDevice>,
     transfers: Transfers,
     receiving: receiving::Receiving,
     continuous_discovery: bool,
@@ -52,6 +57,8 @@ impl Service {
             account,
             private_setup_started: false,
             discovery: Discovery::default(),
+            public_watch: None,
+            public_devices: Vec::new(),
             transfers: Transfers::default(),
             receiving: receiving::Receiving::default(),
             continuous_discovery: false,
@@ -146,6 +153,7 @@ impl Service {
     /// Quick Share resets discovery/connections and trust data at sign-out;
     /// remembered local preferences never keep workers or trust alive.
     pub fn sign_out(&mut self) {
+        self.stop_public_search();
         self.pending_send = None;
         self.transfers.reset();
         self.receiving.reset();
@@ -161,25 +169,66 @@ impl Service {
         self.account.poll();
         if self.account.status() == AccountStatus::Authorized {
             self.discovery.poll();
-            self.transfers.poll();
-            self.receiving.poll(self.confirm_each_file);
         } else {
             self.pending_send = None;
-            self.transfers.reset();
             self.discovery.reset();
-            self.receiving.reset();
+            if self
+                .transfers
+                .job
+                .as_ref()
+                .is_some_and(|job| !job.is_public())
+            {
+                self.transfers.reset();
+            }
+            if self
+                .receiving
+                .job
+                .as_ref()
+                .is_some_and(|job| !job.is_public())
+            {
+                self.receiving.reset();
+            }
+        }
+        if let Some((watch, deadline)) = &self.public_watch {
+            match watch.snapshot() {
+                Ok(devices) if std::time::Instant::now() < *deadline => {
+                    self.public_devices = devices
+                }
+                _ => self.stop_public_search(),
+            }
+        }
+        self.transfers.poll();
+        self.receiving.poll(self.confirm_each_file);
+        if let Some(deadline) = self.receiving.public_start {
+            if std::time::Instant::now() >= deadline {
+                self.receiving.stop();
+                self.receiving.message="Could not open the receiving port. Close another Quick Share receiver and retry.".into();
+            } else if std::time::Instant::now() >= self.receiving.restart {
+                self.launch_receiver();
+            }
         }
         let advertised = self
             .receiving
             .job
             .as_ref()
             .is_some_and(|j| j.phase() != nearlane_transfer::ReceivePhase::Starting);
-        self.visibility = if advertised {
+        self.visibility = if self.public_receiving() {
+            if self
+                .receiving
+                .job
+                .as_ref()
+                .is_some_and(|job| job.phase() == nearlane_transfer::ReceivePhase::Listening)
+            {
+                Visibility::Everyone
+            } else {
+                Visibility::Hidden
+            }
+        } else if advertised {
             Visibility::OwnDevices
         } else {
             Visibility::Hidden
         };
-        self.capabilities.account_certificates = advertised;
+        self.capabilities.account_certificates = self.visibility == Visibility::OwnDevices;
         if self.account.status() == AccountStatus::Authorized && !self.private_setup_started {
             self.private_setup_started = true;
             let _ = self.account.prepare_own_devices();
@@ -213,6 +262,7 @@ impl Service {
             }
         }
         if (self.receive_on_ready || self.receiving.enabled)
+            && self.receiving.public_start.is_none()
             && !self.receiving.failed
             && self.receiving.job.is_none()
             && std::time::Instant::now() >= self.receiving.restart
@@ -264,6 +314,7 @@ impl Service {
 
     /// Cancel discovery and forget candidates before any later search.
     pub fn cancel_discovery(&mut self) {
+        self.stop_public_search();
         self.continuous_discovery = false;
         self.discovery.reset();
     }
@@ -294,6 +345,11 @@ impl Service {
     pub fn device_list_stamp(&self) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut stamp = std::collections::hash_map::DefaultHasher::new();
+        for device in &self.public_devices {
+            device.endpoint().hash(&mut stamp);
+            device.name().hash(&mut stamp);
+            device.socket_address().hash(&mut stamp);
+        }
         for device in &self.discovery.devices {
             device.name().hash(&mut stamp);
             device.socket_address().hash(&mut stamp);
@@ -373,10 +429,77 @@ impl Service {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     }
+    /// Explicit, short-lived passive browse for named LAN peers, without publishing.
+    pub fn find_public_devices(&mut self) {
+        self.stop_public_search();
+        match nearlane_discovery::Watch::public() {
+            Ok(watch) => {
+                self.public_watch = Some((
+                    watch,
+                    std::time::Instant::now() + std::time::Duration::from_secs(120),
+                ))
+            }
+            Err(error) => self.transfers.message = error.text(),
+        }
+    }
+    /// Forget all unauthenticated destinations when search stops.
+    pub fn stop_public_search(&mut self) {
+        self.public_watch = None;
+        self.public_devices.clear();
+    }
+    /// Whether a public LAN browse is running.
+    pub fn searching_public(&self) -> bool {
+        self.public_watch.is_some()
+    }
+    /// Names are unverified and must be shown separately from own devices.
+    pub fn public_device_names(&self) -> Vec<String> {
+        self.public_devices
+            .iter()
+            .map(|d| d.name().to_owned())
+            .collect()
+    }
+    /// Send only to the explicitly selected public peer; never downgrade an own-device send.
+    pub fn send_public_file(&mut self, index: usize) {
+        if self.transfer_busy() || self.public_receiving() {
+            return;
+        }
+        let Some(peer) = self.public_devices.get(index).cloned() else {
+            return;
+        };
+        let Some(path) = self.transfers.source.clone() else {
+            return;
+        };
+        if self.receiving.job.as_ref().is_some_and(|j| {
+            !matches!(
+                j.phase(),
+                nearlane_transfer::ReceivePhase::Starting
+                    | nearlane_transfer::ReceivePhase::Listening
+            )
+        }) {
+            self.transfers.message = "Finish the incoming transfer before sending a file.".into();
+            return;
+        }
+        self.receiving.stop();
+        self.transfers.completed = false;
+        match nearlane_transfer::SendJob::start_public(peer, path) {
+            Ok(job) => self.transfers.job = Some(job),
+            Err(error) => self.transfers.message = error.text(),
+        }
+    }
+    /// Current public send comparison prompt, tied to this encrypted session.
+    pub fn outgoing_comparison(&self) -> Option<(u64, u16)> {
+        self.transfers.job.as_ref()?.comparison()
+    }
+    /// Confirm only a displayed, matching outgoing request.
+    pub fn confirm_outgoing(&self, id: u64) {
+        if let Some(job) = &self.transfers.job {
+            job.confirm_code(id);
+        }
+    }
     /// Explicit outgoing action. The selected candidate must match account
     /// certificates; its live paired-key proof gates all offered file content.
     pub fn send_selected_file(&mut self, index: usize) {
-        if self.transfer_busy() || self.account.busy() {
+        if self.public_receiving() || self.transfer_busy() || self.account.busy() {
             return;
         }
         let Some(peer) = self.discovery.devices.get(index).cloned() else {
@@ -468,7 +591,7 @@ impl Service {
         self.receive_on_ready = enabled;
         self.confirm_each_file = confirm_each_file;
         self.receiving.failed = false;
-        if !enabled {
+        if !enabled && !self.public_receiving() {
             self.stop_receiving();
         }
     }
@@ -490,8 +613,49 @@ impl Service {
         self.receiving.enabled = true;
         self.launch_receiver();
     }
+    /// Stop the temporary mode without changing the saved own-device setting.
+    pub fn stop_public_receiving(&mut self) {
+        if self.public_receiving() {
+            self.receiving.stop();
+            self.receiving.restart = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            self.visibility = Visibility::Hidden;
+        }
+    }
+    /// Explicit single public connection. Saved background preferences never start it.
+    pub fn receive_public_once(&mut self) {
+        if self.transfer_busy()
+            || self.public_receiving()
+            || self.receiving.job.as_ref().is_some_and(|job| {
+                !matches!(
+                    job.phase(),
+                    nearlane_transfer::ReceivePhase::Starting
+                        | nearlane_transfer::ReceivePhase::Listening
+                )
+            })
+        {
+            return;
+        }
+        self.receiving.stop();
+        self.visibility = Visibility::Hidden;
+        self.capabilities = Capabilities::default();
+        self.receiving.failed = false;
+        self.receiving.public_start =
+            Some(std::time::Instant::now() + std::time::Duration::from_secs(4));
+        self.receiving.restart = std::time::Instant::now();
+        self.receiving.message = Text::new("Starting temporary reception…");
+    }
+    /// Covers both the bounded port handoff and a running public job.
+    pub fn public_receiving(&self) -> bool {
+        self.receiving.public_start.is_some()
+            || self
+                .receiving
+                .job
+                .as_ref()
+                .is_some_and(|job| job.is_public())
+    }
     fn launch_receiver(&mut self) {
         let Some(generation) = self.receiving.generation.checked_add(1) else {
+            self.receiving.public_start = None;
             self.receiving.enabled = false;
             self.receiving.failed = true;
             self.receiving.message = "Restart the application before receiving again.".into();
@@ -499,36 +663,57 @@ impl Service {
         };
         self.receiving.saved = false;
         let Some(directory) = self.receiving.directory.clone() else {
+            self.receiving.public_start = None;
             self.receiving.message = "Choose a destination folder first.".into();
             self.receiving.enabled = false;
             self.receiving.failed = true;
             return;
         };
-        let identity = match self.account.transfer_identity() {
-            Ok(i) => i,
-            Err(IdentityError::Busy) => {
+        let result = if self.receiving.public_start.is_some() {
+            let result = nearlane_transfer::ReceiveJob::start_public(
+                directory,
+                nearlane_transfer::RECEIVE_PORT,
+            );
+            if matches!(result, Err(nearlane_transfer::ReceiveFailure::Listen)) {
                 self.receiving.restart =
-                    std::time::Instant::now() + std::time::Duration::from_secs(1);
+                    std::time::Instant::now() + std::time::Duration::from_millis(200);
                 return;
             }
-            Err(_) => {
-                self.receiving.enabled = false;
-                self.receiving.failed = true;
-                self.receiving.message = "Prepare current own-device keys before receiving.".into();
-                return;
-            }
+            self.receiving.public_start = None;
+            result
+        } else {
+            let identity = match self.account.transfer_identity() {
+                Ok(i) => i,
+                Err(IdentityError::Busy) => {
+                    self.receiving.restart =
+                        std::time::Instant::now() + std::time::Duration::from_secs(1);
+                    return;
+                }
+                Err(_) => {
+                    self.receiving.enabled = false;
+                    self.receiving.failed = true;
+                    self.receiving.message =
+                        "Prepare current own-device keys before receiving.".into();
+                    return;
+                }
+            };
+            nearlane_transfer::ReceiveJob::start(
+                identity,
+                self.account.own_device_certificates(),
+                directory,
+                nearlane_transfer::RECEIVE_PORT,
+            )
         };
-        match nearlane_transfer::ReceiveJob::start(
-            identity,
-            self.account.own_device_certificates(),
-            directory,
-            nearlane_transfer::RECEIVE_PORT,
-        ) {
+        match result {
             Ok(job) => {
                 self.receiving.enabled = true;
                 self.receiving.decision_sent = false;
                 self.receiving.generation = generation;
-                self.receiving.message = job.phase().text();
+                self.receiving.message = if job.is_public() {
+                    Text::new("Starting temporary reception…")
+                } else {
+                    job.phase().text()
+                };
                 self.receiving.job = Some(job);
             }
             Err(error) => {
@@ -547,7 +732,9 @@ impl Service {
     }
     /// Whether the explicitly enabled receiver owns its worker/listener.
     pub fn receiving_active(&self) -> bool {
-        self.receiving.enabled || self.receiving.job.is_some()
+        self.receiving.public_start.is_some()
+            || self.receiving.enabled
+            || self.receiving.job.is_some()
     }
     /// Safe receiver phase or saved-file outcome.
     pub fn receive_status(&self) -> String {
@@ -789,6 +976,28 @@ mod tests {
         service.sign_out();
         assert_eq!(service.receive_directory(), "synthetic-not-opened");
         assert!(!service.receiving_active());
+    }
+    #[test]
+    fn public_intent_is_explicit_cancellable_and_never_a_background_preference() {
+        let mut service = Service::from_config(None);
+        service.set_receiving_preferences(true, false);
+        service.select_send_file("selected.jpg".into());
+        service.poll_account();
+        assert_eq!(service.selected_send_name(), "selected.jpg");
+        assert!(!service.public_receiving());
+        assert_eq!(service.visibility(), Visibility::Hidden);
+        service.receive_public_once();
+        assert!(service.public_receiving());
+        service.stop_public_receiving();
+        service.poll_account();
+        assert!(service.background_receiving());
+        assert!(!service.public_receiving());
+        assert!(!service.receiving_active());
+        service.receive_public_once();
+        service.sign_out();
+        service.poll_account();
+        assert!(!service.public_receiving());
+        assert_eq!(service.visibility(), Visibility::Hidden);
     }
     #[test]
     fn unauthenticated_file_action_does_not_connect_and_sign_out_forgets_selection() {

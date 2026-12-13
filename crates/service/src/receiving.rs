@@ -13,6 +13,7 @@ pub(crate) struct Receiving {
     pub(crate) generation: u64,
     pub(crate) failed: bool,
     pub(crate) decision_sent: bool,
+    pub(crate) public_start: Option<std::time::Instant>,
 }
 
 impl Default for Receiving {
@@ -20,7 +21,7 @@ impl Default for Receiving {
         Self {
             directory: None,
             job: None,
-            message: "Choose a destination folder to enable private receiving.".into(),
+            message: "Receiving is off.".into(),
             saved: false,
             count: 0,
             enabled: false,
@@ -28,6 +29,7 @@ impl Default for Receiving {
             generation: 0,
             failed: false,
             decision_sent: false,
+            public_start: None,
         }
     }
 }
@@ -53,6 +55,7 @@ impl Receiving {
         };
     }
     pub(crate) fn stop(&mut self) {
+        self.public_start = None;
         self.enabled = false;
         self.job = None;
         self.message = "Receiving stopped. The computer is hidden.".into();
@@ -71,18 +74,37 @@ impl Receiving {
         let Some(job) = &self.job else {
             return;
         };
-        self.message = job.phase().text();
-        // ReceiveJob exposes this gate only after matched own-device metadata,
-        // mutual live proofs and a validated single-file introduction.
-        if !confirm_each_file && !self.decision_sent && job.decide(true) {
+        let public = job.is_public();
+        self.message = match (public, job.phase()) {
+            (true, nearlane_transfer::ReceivePhase::Listening) => {
+                Text::new("Visible as Nearlane for one connection, up to 10 minutes.")
+            }
+            (true, nearlane_transfer::ReceivePhase::Starting) => {
+                Text::new("Starting temporary reception…")
+            }
+            (true, nearlane_transfer::ReceivePhase::Verifying) => {
+                Text::new("Preparing a comparison code…")
+            }
+            (true, nearlane_transfer::ReceivePhase::AwaitingConsent) => {
+                Text::new("Accept only if both devices show the same code.")
+            }
+            (_, phase) => phase.text(),
+        };
+        if !public && !confirm_each_file && !self.decision_sent && job.decide(true) {
             self.decision_sent = true;
-            self.message = "Accepting a file from your verified own device…".into();
+            self.message = "Accepting a transfer from your verified own device…".into();
         }
         if let Some(result) = job.poll() {
-            self.saved = result.is_ok();
-            if self.saved {
-                self.count = self.count.saturating_add(1);
+            if public {
+                self.enabled = false;
             }
+            self.saved = result.is_ok();
+            let saved = match &result {
+                Ok(files) => files.len(),
+                Err(nearlane_transfer::ReceiveFailure::Partial { saved, .. }) => *saved,
+                _ => 0,
+            };
+            self.count = self.count.saturating_add(saved as u32);
             if matches!(
                 result,
                 Err(nearlane_transfer::ReceiveFailure::File
@@ -96,10 +118,16 @@ impl Receiving {
             }
             self.restart = std::time::Instant::now() + std::time::Duration::from_secs(1);
             self.message = match result {
-                Ok(file) => Text::with_args(
-                    "File saved: %1 bytes. Preparing to receive another file.",
-                    [Text::literal(file.summary.bytes)],
+                Ok(files) => Text::with_args(
+                    "Files saved: %1. Total: %2 bytes.",
+                    [
+                        Text::literal(files.len()),
+                        Text::literal(files.iter().map(|f| f.summary.bytes).sum::<u64>()),
+                    ],
                 ),
+                Err(nearlane_transfer::ReceiveFailure::TimedOut) if public => {
+                    Text::new("Public reception expired.")
+                }
                 Err(nearlane_transfer::ReceiveFailure::TimedOut) if self.enabled => {
                     "Refreshing private reception. Receiving stays enabled.".into()
                 }

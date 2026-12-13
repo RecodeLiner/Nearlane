@@ -49,8 +49,7 @@ fn roundtrip(behavior: Behavior) {
     }));
     let (decide, decisions) = mpsc::sync_channel(1);
     let context = Context {
-        identity: receiver,
-        certificates,
+        trust: Trust::Own(receiver, certificates),
         directory: directory.path().into(),
         stop: Cancellation::default(),
         state: Arc::clone(&state),
@@ -99,7 +98,7 @@ fn roundtrip(behavior: Behavior) {
     let sent = send.join().unwrap();
     match behavior {
         Behavior::Accept => {
-            let saved = saved.unwrap();
+            let saved = saved.unwrap().pop().unwrap();
             assert_eq!(std::fs::read(saved.path).unwrap(), data);
             assert_eq!(saved.summary.sha256, Sha256::digest(&data).as_slice());
             assert_eq!(sent.unwrap(), saved.summary);
@@ -116,19 +115,68 @@ fn roundtrip(behavior: Behavior) {
             assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
         }
         Behavior::ExistingFile => {
-            assert_eq!(saved.unwrap_err(), ReceiveFailure::File);
-            assert!(sent.is_err());
+            let saved = saved.unwrap().pop().unwrap();
+            assert_eq!(sent.unwrap(), saved.summary);
+            assert_eq!(saved.path, directory.path().join("synthetic (1).bin"));
+            assert_eq!(std::fs::read(saved.path).unwrap(), data);
             assert_eq!(
                 std::fs::read(directory.path().join("synthetic.bin")).unwrap(),
                 b"existing"
             );
-            assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
+            assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 2);
         }
     }
 }
 #[test]
 fn verified_consent_streaming_and_persistence_precede_receipt() {
     roundtrip(Behavior::Accept);
+}
+#[test]
+fn public_session_requires_matching_code_and_both_decisions() {
+    use crate::outgoing::{Authentication, send_authenticated};
+    let directory = tempfile::tempdir().unwrap();
+    let state = Arc::new(Mutex::new(State {
+        phase: ReceivePhase::Starting,
+        offer: None,
+    }));
+    let (decide, decisions) = mpsc::sync_channel(1);
+    let context = Context {
+        trust: Trust::Public,
+        directory: directory.path().into(),
+        stop: Cancellation::default(),
+        state: state.clone(),
+        decisions,
+    };
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let receiver = thread::spawn(move || context.receive(listener.accept().unwrap().0));
+    let gate = Arc::new(Mutex::new(None));
+    let local = gate.clone();
+    let sender = thread::spawn(move || {
+        send_authenticated(
+            TcpStream::connect(address).unwrap(),
+            &mut b"test".as_slice(),
+            ("photo.jpg".into(), 4),
+            Authentication::Compare(&local),
+            Cancellation::default(),
+            |_| {},
+        )
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while state.lock().unwrap().offer.is_none() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    let offer = state.lock().unwrap().offer.clone().unwrap();
+    assert_eq!(offer.code, Some(gate.lock().unwrap().unwrap().1));
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    decide.send(true).unwrap();
+    thread::sleep(Duration::from_millis(150));
+    assert!(!directory.path().join("photo.jpg").exists());
+    *gate.lock().unwrap() = None;
+    sender.join().unwrap().unwrap();
+    let files = receiver.join().unwrap().unwrap();
+    assert_eq!(std::fs::read(&files[0].path).unwrap(), b"test");
 }
 #[test]
 fn decline_saves_nothing() {
@@ -144,11 +192,39 @@ fn existing_destination_is_never_replaced_and_staging_is_removed() {
 }
 
 #[test]
+fn reject_entire_batch_if_one_name_or_the_aggregate_size_is_invalid() {
+    let first = crate::FileOffer {
+        name: "valid.jpg".into(),
+        size: MAX_RECEIVE_BYTES,
+        payload_id: -1,
+        attachment_id: 1,
+        mime_type: "image/jpeg".into(),
+    };
+    for (name, size) in [("../escape.jpg", 0), ("other.jpg", 1)] {
+        let other = crate::FileOffer {
+            name: name.into(),
+            size,
+            payload_id: 2,
+            attachment_id: 3,
+            ..first.clone()
+        };
+        let bytes =
+            wire::encode_share(&ShareMessage::Introduction(vec![first.clone(), other])).unwrap();
+        assert!(parse_offer(&bytes).is_err());
+    }
+}
+
+#[test]
 fn android_sized_image_chunks_save_only_after_verified_consent_and_exact_eof() {
     use nearlane_protocol::wire::{PayloadChunk, PayloadKind};
     // Leave room for both wire envelopes in the near-limit test frame.
     let large_block = nearlane_protocol::MAX_FRAME_BYTES - 1024;
-    for (length, block) in [(91_458, 91_458), (large_block + 17, large_block)] {
+    for (length, block, count, interrupt) in [
+        (91_458, 91_458, 1, false),
+        (large_block + 17, large_block, 1, false),
+        (91_458, 91_458, 4, false),
+        (91_458, 91_458, 4, true),
+    ] {
         let directory = tempfile::tempdir().unwrap();
         let (receiver, receiver_public) = identity("Synthetic PC");
         let (sender, sender_public) = identity("Synthetic phone");
@@ -158,8 +234,7 @@ fn android_sized_image_chunks_save_only_after_verified_consent_and_exact_eof() {
         }));
         let (decision, decisions) = mpsc::sync_channel(1);
         let context = Context {
-            identity: receiver,
-            certificates: vec![sender_public],
+            trust: Trust::Own(receiver, vec![sender_public]),
             directory: directory.path().into(),
             stop: Cancellation::default(),
             state: Arc::clone(&state),
@@ -191,8 +266,20 @@ fn android_sized_image_chunks_save_only_after_verified_consent_and_exact_eof() {
                 attachment_id: session.reserve_id().unwrap(),
                 mime_type: "image/jpeg".into(),
             };
+            let mut offers = vec![offer.clone()];
+            for i in 1..count {
+                offers.push(crate::FileOffer {
+                    name: format!("extra-{i}.jpg"),
+                    size: 2,
+                    payload_id: session.reserve_id().unwrap(),
+                    attachment_id: session.reserve_id().unwrap(),
+                    mime_type: "image/jpeg".into(),
+                });
+            }
             session
-                .send_bytes(wire::encode_share(&ShareMessage::Introduction(offer.clone())).unwrap())
+                .send_bytes(
+                    wire::encode_share(&ShareMessage::Introduction(offers.clone())).unwrap(),
+                )
                 .unwrap();
             assert_eq!(
                 wire::decode_share(&session.read_bytes().unwrap()).unwrap(),
@@ -218,6 +305,16 @@ fn android_sized_image_chunks_save_only_after_verified_consent_and_exact_eof() {
                 offset += bytes.len() as u64;
                 index += 1;
             }
+            // Complete other payloads while the first is still awaiting its EOF.
+            for (i, extra) in offers.iter().enumerate().skip(1).rev() {
+                session
+                    .send_file(&mut [i as u8; 2].as_slice(), extra, |_| {})
+                    .unwrap();
+                session.wait_file_ack(extra.payload_id).unwrap();
+            }
+            if interrupt {
+                return;
+            }
             session
                 .send_test_chunk(&PayloadChunk {
                     id: offer.payload_id,
@@ -240,9 +337,35 @@ fn android_sized_image_chunks_save_only_after_verified_consent_and_exact_eof() {
             thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+        let proposal = state.lock().unwrap().offer.clone().unwrap();
+        assert_eq!(proposal.count, count);
+        assert_eq!(proposal.bytes, (length + 2 * (count - 1)) as u64);
         decision.send(true).unwrap();
-        let saved = receive.join().unwrap().unwrap();
+        let outcome = receive.join().unwrap();
         send.join().unwrap();
+        for i in 1..count {
+            assert_eq!(
+                std::fs::read(directory.path().join(format!("extra-{i}.jpg"))).unwrap(),
+                [i as u8; 2]
+            );
+        }
+        if interrupt {
+            assert_eq!(
+                outcome.unwrap_err(),
+                ReceiveFailure::Partial {
+                    saved: count - 1,
+                    total: count
+                }
+            );
+            assert_eq!(
+                std::fs::read_dir(directory.path()).unwrap().count(),
+                count - 1
+            );
+            continue;
+        }
+        let mut files = outcome.unwrap();
+        assert_eq!(files.len(), count);
+        let saved = files.pop().unwrap();
         assert_eq!(saved.summary.bytes, length as u64);
         assert_eq!(saved.summary.sha256, Sha256::digest(&expected).as_slice());
         assert_eq!(std::fs::read(saved.path).unwrap(), expected);
@@ -260,8 +383,7 @@ fn file_bytes_before_local_consent_are_rejected_without_a_temporary_file() {
     }));
     let (_decision, decisions) = mpsc::sync_channel(1);
     let context = Context {
-        identity: receiver,
-        certificates: vec![sender_public],
+        trust: Trust::Own(receiver, vec![sender_public]),
         directory: directory.path().into(),
         stop: Cancellation::default(),
         state,
@@ -291,7 +413,7 @@ fn file_bytes_before_local_consent_are_rejected_without_a_temporary_file() {
         mime_type: "application/octet-stream".into(),
     };
     session
-        .send_bytes(wire::encode_share(&ShareMessage::Introduction(offer.clone())).unwrap())
+        .send_bytes(wire::encode_share(&ShareMessage::Introduction(vec![offer.clone()])).unwrap())
         .unwrap();
     let _ = session.send_file(&mut b"data".as_slice(), &offer, |_| {});
     assert_eq!(
@@ -312,8 +434,7 @@ fn android_sender_acceptance_and_repeated_offer_cannot_replace_local_consent() {
     }));
     let (decision, decisions) = mpsc::sync_channel(1);
     let context = Context {
-        identity: receiver,
-        certificates: vec![sender_public],
+        trust: Trust::Own(receiver, vec![sender_public]),
         directory: directory.path().into(),
         stop: Cancellation::default(),
         state: Arc::clone(&state),
@@ -345,14 +466,18 @@ fn android_sender_acceptance_and_repeated_offer_cannot_replace_local_consent() {
             mime_type: "text/plain".into(),
         };
         session
-            .send_bytes(wire::encode_share(&ShareMessage::Introduction(offer.clone())).unwrap())
+            .send_bytes(
+                wire::encode_share(&ShareMessage::Introduction(vec![offer.clone()])).unwrap(),
+            )
             .unwrap();
         session
             .send_bytes(wire::encode_share(&ShareMessage::Accepted).unwrap())
             .unwrap();
         session.request_upgrade_capabilities().unwrap();
         session
-            .send_bytes(wire::encode_share(&ShareMessage::Introduction(offer.clone())).unwrap())
+            .send_bytes(
+                wire::encode_share(&ShareMessage::Introduction(vec![offer.clone()])).unwrap(),
+            )
             .unwrap();
         ready.send(()).unwrap();
         assert_eq!(
@@ -373,7 +498,7 @@ fn android_sender_acceptance_and_repeated_offer_cannot_replace_local_consent() {
     }
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
     decision.send(true).unwrap();
-    let saved = receive.join().unwrap().unwrap();
+    let saved = receive.join().unwrap().unwrap().pop().unwrap();
     send.join().unwrap();
     assert_eq!(std::fs::read(saved.path).unwrap(), b"data");
 }

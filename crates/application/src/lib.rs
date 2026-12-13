@@ -59,6 +59,23 @@ pub enum Command {
     PrepareOwnDevices,
     /// Explicit bounded Wi-Fi search.
     FindOwnDevices,
+    /// Browse named LAN receivers without publishing or signing in.
+    FindPublicDevices,
+    /// End the passive public search.
+    StopPublicSearch,
+    /// Start one public reception with mandatory comparison.
+    ReceivePublic,
+    /// Withdraw only a public listener, preserving private preferences.
+    StopPublic,
+    /// Public destinations never share an index space with trusted devices.
+    SendPublic {
+        /// Selected public row.
+        index: usize,
+        /// Selection snapshot generation.
+        devices_revision: u64,
+    },
+    /// The user compared the outgoing code on both devices.
+    ConfirmCode(u64),
     /// Stop discovery and forget candidates.
     CancelDiscovery,
     /// Explicit local OAuth JSON selection.

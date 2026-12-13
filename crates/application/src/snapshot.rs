@@ -42,6 +42,18 @@ pub struct Snapshot {
     pub discovery_available: bool,
     /// Authenticated routable candidate names.
     pub own_devices: Vec<String>,
+    /// Nearby unverified names; separate from certificate-bound candidates.
+    pub public_devices: Vec<String>,
+    /// Short-lived public browse.
+    pub public_search: bool,
+    /// Temporary public listener or connection.
+    pub public_receiving: bool,
+    /// Ephemeral outgoing confirmation, never persisted.
+    pub comparison_id: Option<u64>,
+    /// Zero-padded code to compare on the receiver.
+    pub send_code: String,
+    /// Zero-padded code to compare on the sender.
+    pub receive_code: String,
     /// Selection generation for rejecting stale send actions.
     pub devices_revision: u64,
     /// Authenticated BLE hints awaiting a Wi-Fi endpoint.
@@ -129,6 +141,7 @@ pub(crate) fn snapshot(runtime: &Runtime) -> Snapshot {
         })
         .collect();
     let offer = service.incoming_offer();
+    let comparison = service.outgoing_comparison();
     Snapshot {
         revision: 0,
         language: language.as_str().into(),
@@ -162,6 +175,18 @@ pub(crate) fn snapshot(runtime: &Runtime) -> Snapshot {
         discovery_busy: discovery == DiscoveryStatus::Searching,
         discovery_available: account == AccountStatus::Authorized
             && matches!(service.private_status(), PrivateStatus::Ready(_)),
+        public_devices: service.public_device_names(),
+        public_search: service.searching_public(),
+        public_receiving: service.public_receiving(),
+        comparison_id: comparison.map(|(id, _)| id),
+        send_code: comparison
+            .map(|(_, code)| format!("{code:04}"))
+            .unwrap_or_default(),
+        receive_code: offer
+            .as_ref()
+            .and_then(|o| o.code)
+            .map(|code| format!("{code:04}"))
+            .unwrap_or_default(),
         own_devices: service
             .own_device_names()
             .into_iter()
@@ -189,13 +214,15 @@ pub(crate) fn snapshot(runtime: &Runtime) -> Snapshot {
         incoming_offer: offer
             .as_ref()
             .map(|o| {
+                if o.code.is_some() {
+                    return text(&Text::with_args(
+                        "%1 · %2 bytes",
+                        [o.label(), Text::literal(o.bytes)],
+                    ));
+                }
                 text(&Text::with_args(
                     "%1\n%2\n%3 bytes",
-                    [
-                        Text::literal(&o.sender),
-                        Text::literal(&o.name),
-                        Text::literal(o.bytes),
-                    ],
+                    [Text::literal(&o.sender), o.label(), Text::literal(o.bytes)],
                 ))
             })
             .unwrap_or_default(),

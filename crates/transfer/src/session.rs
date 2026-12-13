@@ -165,7 +165,10 @@ impl Session {
     pub(crate) fn begin_receive_consent(&mut self) {
         self.clock = Clock::bounded(Instant::now(), Duration::from_secs(180));
     }
-    pub(crate) fn poll_consent_control(&mut self, offer: &FileOffer) -> Result<(), TransferError> {
+    pub(crate) fn poll_consent_control(
+        &mut self,
+        offer: &[FileOffer],
+    ) -> Result<(), TransferError> {
         if self.ready()? {
             match self.pump()? {
                 None | Some(Event::Ack(_)) => {}
@@ -179,7 +182,7 @@ impl Session {
                     match wire::decode_share(&bytes) {
                         Ok(wire::ShareMessage::Accepted) => {}
                         Ok(wire::ShareMessage::Rejected) => return Err(TransferError::Rejected),
-                        Ok(wire::ShareMessage::Introduction(repeated)) if repeated == *offer => {}
+                        Ok(wire::ShareMessage::Introduction(repeated)) if repeated == offer => {}
                         Ok(wire::ShareMessage::Cancel) => return Err(TransferError::Cancelled),
                         _ if wire::is_progress(&bytes) => {}
                         _ => return Err(TransferError::Sequence),
@@ -225,6 +228,18 @@ impl Session {
             parent_folder: None,
         })?)?;
         Ok(())
+    }
+    pub(crate) fn pair_by_code(&mut self) -> Result<u16, TransferError> {
+        let mut random = [0; 78];
+        rand::rngs::OsRng
+            .try_fill_bytes(&mut random)
+            .map_err(|_| TransferError::Worker)?;
+        self.send_bytes(paired::unpaired_proof(&random))?;
+        let response =
+            paired::unpaired_response(&self.read_bytes()?).map_err(|_| TransferError::Sequence)?;
+        self.send_bytes(response)?;
+        paired::require_unpaired(&self.read_bytes()?).map_err(|_| TransferError::Rejected)?;
+        Ok(paired::comparison_code(self.channel.authentication_token()))
     }
     pub(crate) fn verify(
         &mut self,

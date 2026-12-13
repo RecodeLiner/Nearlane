@@ -2,18 +2,18 @@
 use super::*;
 use std::sync::Mutex;
 
-/// A background DNS-SD browser. Drop cancels it; each snapshot contains only
-/// current certificate-matched own devices. No receiver or TCP probe is started.
-pub struct Watch {
+/// A passive DNS-SD browser with distinct private and public snapshot types.
+pub struct Watch<T = OwnDevice> {
     cancelled: Arc<AtomicBool>,
-    snapshot: Arc<Mutex<Result<Vec<OwnDevice>, DiscoveryError>>>,
+    snapshot: Arc<Mutex<Result<Vec<T>, DiscoveryError>>>,
+    recent: fn(&T) -> bool,
 }
-impl fmt::Debug for Watch {
+impl<T> fmt::Debug for Watch<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("Watch([REDACTED])")
     }
 }
-impl Drop for Watch {
+impl<T> Drop for Watch<T> {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
     }
@@ -32,6 +32,23 @@ impl Watch {
         if certificates.is_empty() {
             return Err(DiscoveryError::NoCertificates);
         }
+        Self::spawn(
+            move |info, ty| identify(info, ty, &certificates),
+            OwnDevice::is_recent,
+        )
+    }
+}
+impl Watch<PublicDevice> {
+    /// Browse only named advertisements. Never opens a TCP connection or advertises.
+    pub fn public() -> Result<Self, DiscoveryError> {
+        Self::spawn(public_device, PublicDevice::is_recent)
+    }
+}
+impl<T: Send + Clone + 'static> Watch<T> {
+    fn spawn(
+        resolve: impl Fn(&ResolvedService, &str) -> Option<T> + Send + 'static,
+        recent: fn(&T) -> bool,
+    ) -> Result<Self, DiscoveryError> {
         let cancelled = Arc::new(AtomicBool::new(false));
         let snapshot = Arc::new(Mutex::new(Ok(Vec::new())));
         let stop = Arc::clone(&cancelled);
@@ -39,7 +56,7 @@ impl Watch {
         std::thread::Builder::new()
             .name("nearlane-watch".into())
             .spawn(move || {
-                if let Err(error) = run(certificates, &stop, &output) {
+                if let Err(error) = run(resolve, recent, &stop, &output) {
                     let _ = output.lock().map(|mut s| *s = Err(error));
                 }
             })
@@ -47,28 +64,30 @@ impl Watch {
         Ok(Self {
             cancelled,
             snapshot,
+            recent,
         })
     }
     /// Replaceable bounded snapshot; stale endpoints are never returned.
-    pub fn snapshot(&self) -> Result<Vec<OwnDevice>, DiscoveryError> {
+    pub fn snapshot(&self) -> Result<Vec<T>, DiscoveryError> {
         self.snapshot
             .lock()
             .map_err(|_| DiscoveryError::Worker)?
             .as_ref()
-            .map(|v| v.iter().filter(|d| d.is_recent()).cloned().collect())
+            .map(|v| v.iter().filter(|d| (self.recent)(d)).cloned().collect())
             .map_err(|e| *e)
     }
 }
 
-fn run(
-    certificates: Vec<Arc<RemoteCertificate>>,
+fn run<T: Clone>(
+    resolve: impl Fn(&ResolvedService, &str) -> Option<T>,
+    recent: fn(&T) -> bool,
     stop: &AtomicBool,
-    output: &Mutex<Result<Vec<OwnDevice>, DiscoveryError>>,
+    output: &Mutex<Result<Vec<T>, DiscoveryError>>,
 ) -> Result<(), DiscoveryError> {
     let daemon = Daemon(ServiceDaemon::new().map_err(|_| DiscoveryError::Network)?);
     let ty = advertisement::service_type();
     let events = daemon.0.browse(&ty).map_err(|_| DiscoveryError::Network)?;
-    let mut devices: Vec<OwnDevice> = Vec::new();
+    let mut devices: Vec<(String, T)> = Vec::new();
     let mut epoch = Instant::now();
     let mut processed = 0;
     while !stop.load(Ordering::Acquire) {
@@ -84,21 +103,18 @@ fn run(
                 }
                 match event {
                     ServiceEvent::ServiceResolved(info) => {
-                        if let Some(device) = identify(&info, &ty, &certificates) {
-                            if let Some(old) = devices
-                                .iter_mut()
-                                .find(|d| d.service.eq_ignore_ascii_case(&device.service))
-                            {
-                                *old = device;
-                            } else if devices.len() < 32 {
-                                devices.push(device);
+                        let name = info.get_fullname();
+                        devices.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
+                        if let Some(device) = resolve(&info, &ty) {
+                            if devices.len() < 32 {
+                                devices.push((name.into(), device));
                             } else {
                                 return Err(DiscoveryError::Limit);
                             }
                         }
                     }
                     ServiceEvent::ServiceRemoved(_, name) => {
-                        devices.retain(|d| !d.service.eq_ignore_ascii_case(&name))
+                        devices.retain(|(n, _)| !n.eq_ignore_ascii_case(&name))
                     }
                     _ => {}
                 }
@@ -106,8 +122,9 @@ fn run(
             Err(_) if events.is_disconnected() => return Err(DiscoveryError::Network),
             _ => {}
         }
-        devices.retain(OwnDevice::is_recent);
-        *output.lock().map_err(|_| DiscoveryError::Worker)? = Ok(devices.clone());
+        devices.retain(|(_, d)| recent(d));
+        *output.lock().map_err(|_| DiscoveryError::Worker)? =
+            Ok(devices.iter().map(|(_, d)| d.clone()).collect());
     }
     Ok(())
 }

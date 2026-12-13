@@ -1,4 +1,4 @@
-//! Original private Wi-Fi LAN publication adapter. No plaintext device name.
+//! Wi-Fi LAN publication. Only explicit public sessions include a device name.
 use crate::{DiscoveryError, advertisement};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use mdns_sd::{DaemonEvent, ServiceDaemon, ServiceInfo};
@@ -7,7 +7,7 @@ use sha2::{Digest as _, Sha256};
 use std::{net::IpAddr, time::Duration};
 
 /// An explicit receiver beacon. Drop withdraws this service and stops its daemon.
-/// Only private/link-local IPv4 interfaces are advertised, never a public name.
+/// Only private/link-local IPv4 interfaces are advertised.
 pub struct PrivateAdvertisement {
     daemon: ServiceDaemon,
     name: String,
@@ -32,6 +32,21 @@ impl PrivateAdvertisement {
         key: EncryptedMetadataKey,
         port: u16,
     ) -> Result<Self, DiscoveryError> {
+        Self::publish(endpoint, encoded(endpoint, key), port)
+    }
+    /// Publish the generic Nearlane name with no account-derived metadata.
+    pub fn start_public(
+        endpoint: [u8; 4],
+        random: [u8; 16],
+        port: u16,
+    ) -> Result<Self, DiscoveryError> {
+        Self::publish(endpoint, encoded_info(endpoint, &public_info(random)), port)
+    }
+    fn publish(
+        endpoint: [u8; 4],
+        (instance, txt): (String, String),
+        port: u16,
+    ) -> Result<Self, DiscoveryError> {
         if port == 0 || !endpoint.iter().all(u8::is_ascii_alphanumeric) {
             return Err(DiscoveryError::Advertisement);
         }
@@ -44,7 +59,6 @@ impl PrivateAdvertisement {
         if addresses.is_empty() {
             return Err(DiscoveryError::Network);
         }
-        let (instance, txt) = encoded(endpoint, key);
         let host = format!("nearlane-{}.local.", String::from_utf8_lossy(&endpoint));
         let props = [("n", txt.as_str())];
         let info = ServiceInfo::new(
@@ -79,13 +93,23 @@ impl PrivateAdvertisement {
     }
 }
 fn encoded(endpoint: [u8; 4], key: EncryptedMetadataKey) -> (String, String) {
+    let mut info = vec![0x16];
+    info.extend_from_slice(&key.to_bytes());
+    encoded_info(endpoint, &info)
+}
+/// Public computer endpoint with fresh random salt/key bytes, not account material.
+pub fn public_info(random: [u8; 16]) -> Vec<u8> {
+    let mut info = vec![0x06];
+    info.extend_from_slice(&random);
+    info.extend_from_slice(b"\x08Nearlane");
+    info
+}
+fn encoded_info(endpoint: [u8; 4], info: &[u8]) -> (String, String) {
     let hash = Sha256::digest(b"NearbySharing");
     let mut name = vec![0x23]; // Wi-Fi LAN v1, point-to-point PCP.
     name.extend_from_slice(&endpoint);
     name.extend_from_slice(&hash[..3]);
     name.extend_from_slice(&[0, 0]); // No UWB address or WebRTC upgrade.
-    let mut info = vec![0x16]; // Private computer, no plaintext name.
-    info.extend_from_slice(&key.to_bytes());
     (URL_SAFE_NO_PAD.encode(name), URL_SAFE_NO_PAD.encode(info))
 }
 
@@ -93,6 +117,20 @@ fn encoded(endpoint: [u8; 4], key: EncryptedMetadataKey) -> (String, String) {
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    #[test]
+    fn public_name_only_appears_in_explicit_named_advertisements() {
+        let (instance, txt) = encoded_info(*b"DEMO", &public_info([7; 16]));
+        let ad = advertisement::decode(&instance, &txt).unwrap();
+        assert_eq!(ad.untrusted_name.as_deref(), Some("Nearlane"));
+        let mut malformed = public_info([0; 16]);
+        malformed[18] = b'\n';
+        assert!(
+            advertisement::decode_info(&malformed, *b"DEMO")
+                .unwrap()
+                .untrusted_name
+                .is_none()
+        );
+    }
     #[test]
     fn published_shape_matches_private_decoder_without_a_public_name() {
         let key = EncryptedMetadataKey::from_bytes(&[7; 16]).unwrap();

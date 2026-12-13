@@ -20,6 +20,10 @@
       <translation>%1 B</translation>
     </message>
     <message>
+      <source>%1 · %2 bytes</source>
+      <translation>%1 · %2 bytes</translation>
+    </message>
+    <message>
       <source>A private-device operation is already running.</source>
       <translation>A private-device operation is already running.</translation>
     </message>
@@ -28,16 +32,20 @@
       <translation>A sign-in attempt is already in progress.</translation>
     </message>
     <message>
-      <source>A verified own device wants to send a file. Accept or decline below.</source>
-      <translation>A verified own device wants to send a file. Accept or decline below.</translation>
+      <source>A verified own device wants to send files. Accept or decline the entire transfer.</source>
+      <translation>A verified own device wants to send files. Accept or decline the entire transfer.</translation>
     </message>
     <message>
       <source>Accept</source>
       <translation>Accept</translation>
     </message>
     <message>
-      <source>Accepting a file from your verified own device…</source>
-      <translation>Accepting a file from your verified own device…</translation>
+      <source>Accept only if both devices show the same code.</source>
+      <translation>Accept only if both devices show the same code.</translation>
+    </message>
+    <message>
+      <source>Accepting a transfer from your verified own device…</source>
+      <translation>Accepting a transfer from your verified own device…</translation>
     </message>
     <message>
       <source>Access was declined in the browser.</source>
@@ -100,8 +108,8 @@
       <translation>Certificate exchange exceeded a safety limit.</translation>
     </message>
     <message>
-      <source>Checking private device keys in both directions…</source>
-      <translation>Checking private device keys in both directions…</translation>
+      <source>Checking the connection…</source>
+      <translation>Checking the connection…</translation>
     </message>
     <message>
       <source>Checking the permission returned by Google…</source>
@@ -112,12 +120,8 @@
       <translation>Choose a destination folder first.</translation>
     </message>
     <message>
-      <source>Choose a destination folder to enable private receiving.</source>
-      <translation>Choose a destination folder to enable private receiving.</translation>
-    </message>
-    <message>
-      <source>Choose a file and send it to a discovered own device. One file up to 64 GiB.</source>
-      <translation>Choose a file and send it to a discovered own device. One file up to 64 GiB.</translation>
+      <source>Choose a file and a nearby device.</source>
+      <translation>Choose a file and a nearby device.</translation>
     </message>
     <message>
       <source>Choose a file first.</source>
@@ -140,8 +144,8 @@
       <translation>Connecting</translation>
     </message>
     <message>
-      <source>Connecting to the selected own device…</source>
-      <translation>Connecting to the selected own device…</translation>
+      <source>Connecting to the selected device…</source>
+      <translation>Connecting to the selected device…</translation>
     </message>
     <message>
       <source>Contacts are available.</source>
@@ -228,12 +232,12 @@
       <translation>File bytes were sent, but the phone's acknowledgement was not received. Check the phone before retrying.</translation>
     </message>
     <message>
-      <source>File received</source>
-      <translation>File received</translation>
+      <source>Files saved: %1. Total: %2 bytes.</source>
+      <translation>Files saved: %1. Total: %2 bytes.</translation>
     </message>
     <message>
-      <source>File saved: %1 bytes. Preparing to receive another file.</source>
-      <translation>File saved: %1 bytes. Preparing to receive another file.</translation>
+      <source>Files: %1</source>
+      <translation>Files: %1</translation>
     </message>
     <message>
       <source>Find and select an own device first.</source>
@@ -272,12 +276,8 @@
       <translation>Incoming connection failed at %1. No file was accepted.</translation>
     </message>
     <message>
-      <source>Incoming file</source>
-      <translation>Incoming file</translation>
-    </message>
-    <message>
-      <source>Incoming file declined. No file was saved.</source>
-      <translation>Incoming file declined. No file was saved.</translation>
+      <source>Incoming transfer</source>
+      <translation>Incoming transfer</translation>
     </message>
     <message>
       <source>Local sign-in configuration is missing, invalid, or not private.</source>
@@ -344,6 +344,10 @@
       <translation>Preparing</translation>
     </message>
     <message>
+      <source>Preparing a comparison code…</source>
+      <translation>Preparing a comparison code…</translation>
+    </message>
+    <message>
       <source>Preparing temporary certificates for your own devices…</source>
       <translation>Preparing temporary certificates for your own devices…</translation>
     </message>
@@ -376,6 +380,10 @@
       <translation>Private-device setup was cancelled.</translation>
     </message>
     <message>
+      <source>Public reception expired.</source>
+      <translation>Public reception expired.</translation>
+    </message>
+    <message>
       <source>Quick Share permission granted. Receiving starts only when you enable it.</source>
       <translation>Quick Share permission granted. Receiving starts only when you enable it.</translation>
     </message>
@@ -394,6 +402,10 @@
     <message>
       <source>Receiving %1 of %2 bytes…</source>
       <translation>Receiving %1 of %2 bytes…</translation>
+    </message>
+    <message>
+      <source>Receiving is off.</source>
+      <translation>Receiving is off.</translation>
     </message>
     <message>
       <source>Receiving stopped. The computer is hidden.</source>
@@ -496,12 +508,12 @@
       <translation>Starting private Wi-Fi reception…</translation>
     </message>
     <message>
-      <source>The Nearby connection could not be established securely.</source>
-      <translation>The Nearby connection could not be established securely.</translation>
+      <source>Starting temporary reception…</source>
+      <translation>Starting temporary reception…</translation>
     </message>
     <message>
-      <source>The file was saved to the selected folder.</source>
-      <translation>The file was saved to the selected folder.</translation>
+      <source>The Nearby connection could not be established securely.</source>
+      <translation>The Nearby connection could not be established securely.</translation>
     </message>
     <message>
       <source>The in-memory session expired. Sign in again.</source>
@@ -540,6 +552,10 @@
       <translation>The receiver worker stopped unexpectedly.</translation>
     </message>
     <message>
+      <source>The receiving device acknowledged %1 bytes.</source>
+      <translation>The receiving device acknowledged %1 bytes.</translation>
+    </message>
+    <message>
       <source>The receiving device declined or cancelled the transfer.</source>
       <translation>The receiving device declined or cancelled the transfer.</translation>
     </message>
@@ -562,14 +578,6 @@
     <message>
       <source>The transfer worker stopped unexpectedly.</source>
       <translation>The transfer worker stopped unexpectedly.</translation>
-    </message>
-    <message>
-      <source>The verified device acknowledged %1 bytes.</source>
-      <translation>The verified device acknowledged %1 bytes.</translation>
-    </message>
-    <message>
-      <source>The verified receiving device acknowledged %1 bytes.</source>
-      <translation>The verified receiving device acknowledged %1 bytes.</translation>
     </message>
     <message>
       <source>This computer (Nearlane)</source>
@@ -600,12 +608,24 @@
       <translation>Transfer cancelled. Check the phone before retrying if bytes had already been sent.</translation>
     </message>
     <message>
+      <source>Transfer declined. No files were saved.</source>
+      <translation>Transfer declined. No files were saved.</translation>
+    </message>
+    <message>
+      <source>Transfer interrupted. Files saved: %1 of %2.</source>
+      <translation>Transfer interrupted. Files saved: %1 of %2.</translation>
+    </message>
+    <message>
       <source>Verifying</source>
       <translation>Verifying</translation>
     </message>
     <message>
       <source>Verifying the incoming device's private keys…</source>
       <translation>Verifying the incoming device's private keys…</translation>
+    </message>
+    <message>
+      <source>Visible as Nearlane for one connection, up to 10 minutes.</source>
+      <translation>Visible as Nearlane for one connection, up to 10 minutes.</translation>
     </message>
     <message>
       <source>Waiting for the phone to accept the file…</source>
@@ -631,8 +651,16 @@
       <translation>Accept</translation>
     </message>
     <message>
-      <source>Accept this file?</source>
-      <translation>Accept this file?</translation>
+      <source>Accept only if both devices show the same code.</source>
+      <translation>Accept only if both devices show the same code.</translation>
+    </message>
+    <message>
+      <source>Accept this transfer?</source>
+      <translation>Accept this transfer?</translation>
+    </message>
+    <message>
+      <source>Applies to your devices only. Other senders always require code comparison.</source>
+      <translation>Applies to your devices only. Other senders always require code comparison.</translation>
     </message>
     <message>
       <source>Ask before receiving</source>
@@ -659,8 +687,8 @@
       <translation>Check contacts support</translation>
     </message>
     <message>
-      <source>Choose a file and the device to send it to.</source>
-      <translation>Choose a file and the device to send it to.</translation>
+      <source>Choose Everyone on the other device and use the same Wi-Fi. Names are unverified. The file name and size are shared before you compare codes.</source>
+      <translation>Choose Everyone on the other device and use the same Wi-Fi. Names are unverified. The file name and size are shared before you compare codes.</translation>
     </message>
     <message>
       <source>Choose another file</source>
@@ -679,8 +707,12 @@
       <translation>Close</translation>
     </message>
     <message>
-      <source>Connect the same Google account you use on your phone.</source>
-      <translation>Connect the same Google account you use on your phone.</translation>
+      <source>Codes match</source>
+      <translation>Codes match</translation>
+    </message>
+    <message>
+      <source>Compare this code on both devices. Cancel if the codes differ.</source>
+      <translation>Compare this code on both devices. Cancel if the codes differ.</translation>
     </message>
     <message>
       <source>Decline</source>
@@ -699,12 +731,12 @@
       <translation>Enable receiving after sign-in and keep running in the system tray.</translation>
     </message>
     <message>
-      <source>Enable receiving so your phone can find this computer.</source>
-      <translation>Enable receiving so your phone can find this computer.</translation>
+      <source>Everyone nearby</source>
+      <translation>Everyone nearby</translation>
     </message>
     <message>
-      <source>Experimental version: one file up to 64 GiB, over Wi-Fi on the same network. Bluetooth helps discovery; Contacts mode is not available yet. Use a test account for testing.</source>
-      <translation>Experimental version: one file up to 64 GiB, over Wi-Fi on the same network. Bluetooth helps discovery; Contacts mode is not available yet. Use a test account for testing.</translation>
+      <source>Experimental version: receive up to 256 files or send one file, up to 64 GiB per transfer over Wi-Fi on the same network. Bluetooth helps discovery; Contacts mode is not available yet. Use a test account for testing.</source>
+      <translation>Experimental version: receive up to 256 files or send one file, up to 64 GiB per transfer over Wi-Fi on the same network. Bluetooth helps discovery; Contacts mode is not available yet. Use a test account for testing.</translation>
     </message>
     <message>
       <source>Find devices in the background</source>
@@ -713,10 +745,6 @@
     <message>
       <source>Found over Bluetooth, waiting for Wi-Fi</source>
       <translation>Found over Bluetooth, waiting for Wi-Fi</translation>
-    </message>
-    <message>
-      <source>Go to account</source>
-      <translation>Go to account</translation>
     </message>
     <message>
       <source>Google account</source>
@@ -731,10 +759,6 @@
       <translation>Nearby devices</translation>
     </message>
     <message>
-      <source>On your phone, choose a file → Quick Share → Nearlane. You can minimize this window; the app will keep running in the system tray.</source>
-      <translation>On your phone, choose a file → Quick Share → Nearlane. You can minimize this window; the app will keep running in the system tray.</translation>
-    </message>
-    <message>
       <source>One file up to 64 GiB. The transfer will be encrypted.</source>
       <translation>One file up to 64 GiB. The transfer will be encrypted.</translation>
     </message>
@@ -743,8 +767,8 @@
       <translation>Open Nearlane</translation>
     </message>
     <message>
-      <source>Preparing to receive</source>
-      <translation>Preparing to receive</translation>
+      <source>Optional. Sign in only for private sharing with your own devices. Nearby sharing with a comparison code works without Google.</source>
+      <translation>Optional. Sign in only for private sharing with your own devices. Nearby sharing with a comparison code works without Google.</translation>
     </message>
     <message>
       <source>Quit</source>
@@ -753,6 +777,10 @@
     <message>
       <source>Receive</source>
       <translation>Receive</translation>
+    </message>
+    <message>
+      <source>Receive from everyone</source>
+      <translation>Receive from everyone</translation>
     </message>
     <message>
       <source>Receive from your devices</source>
@@ -783,6 +811,10 @@
       <translation>Save files to</translation>
     </message>
     <message>
+      <source>Search</source>
+      <translation>Search</translation>
+    </message>
+    <message>
       <source>Select a local OAuth JSON file. Its application parameters will be saved privately for future launches.</source>
       <translation>Select a local OAuth JSON file. Its application parameters will be saved privately for future launches.</translation>
     </message>
@@ -795,20 +827,8 @@
       <translation>Settings</translation>
     </message>
     <message>
-      <source>Show Accept and Decline buttons in the window and notification.</source>
-      <translation>Show Accept and Decline buttons in the window and notification.</translation>
-    </message>
-    <message>
       <source>Show diagnostics</source>
       <translation>Show diagnostics</translation>
-    </message>
-    <message>
-      <source>Sign in to connect your devices.</source>
-      <translation>Sign in to connect your devices.</translation>
-    </message>
-    <message>
-      <source>Sign in to receive files</source>
-      <translation>Sign in to receive files</translation>
     </message>
     <message>
       <source>Sign in with Google</source>
@@ -817,6 +837,14 @@
     <message>
       <source>Sign out</source>
       <translation>Sign out</translation>
+    </message>
+    <message>
+      <source>Stop public reception</source>
+      <translation>Stop public reception</translation>
+    </message>
+    <message>
+      <source>Stop public reception before sending.</source>
+      <translation>Stop public reception before sending.</translation>
     </message>
     <message>
       <source>Stop receiving</source>
@@ -835,16 +863,20 @@
       <translation>The language changes immediately and is remembered for next time.</translation>
     </message>
     <message>
-      <source>Use the same account on your phone and computer. Nearlane remembers your sign-in in the system credential store.</source>
-      <translation>Use the same account on your phone and computer. Nearlane remembers your sign-in in the system credential store.</translation>
-    </message>
-    <message>
       <source>Uses a locally imported Quick Share configuration; that name may appear on the consent page. Nearlane is an independent project, not affiliated with Google or Samsung.</source>
       <translation>Uses a locally imported Quick Share configuration; that name may appear on the consent page. Nearlane is an independent project, not affiliated with Google or Samsung.</translation>
     </message>
     <message>
+      <source>Visible as Nearlane on this Wi-Fi for one connection, up to 10 minutes. Always compare codes before accepting.</source>
+      <translation>Visible as Nearlane on this Wi-Fi for one connection, up to 10 minutes. Always compare codes before accepting.</translation>
+    </message>
+    <message>
       <source>What would you like to send?</source>
       <translation>What would you like to send?</translation>
+    </message>
+    <message>
+      <source>Your devices</source>
+      <translation>Your devices</translation>
     </message>
   </context>
 </TS>

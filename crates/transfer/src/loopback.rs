@@ -111,10 +111,13 @@ fn run_with_size(size: u64) -> Result<SelfTestReport, TransferError> {
         else {
             return Err(TransferError::Sequence);
         };
+        let [offer] = offer.as_slice() else {
+            return Err(TransferError::Sequence);
+        };
         send_control(&mut channel, 2, &ShareMessage::Accepted)?;
         let received = receive_file(
             &mut channel,
-            &offer,
+            offer,
             &directory,
             size,
             &Cancellation::default(),
@@ -172,7 +175,11 @@ fn run_with_size(size: u64) -> Result<SelfTestReport, TransferError> {
         attachment_id: 8,
         mime_type: "application/octet-stream".into(),
     };
-    send_control(&mut channel, 1, &ShareMessage::Introduction(offer.clone()))?;
+    send_control(
+        &mut channel,
+        1,
+        &ShareMessage::Introduction(vec![offer.clone()]),
+    )?;
     if wire::decode_share(&receive_control(&mut channel)?)? != ShareMessage::Accepted {
         return Err(TransferError::Rejected);
     }

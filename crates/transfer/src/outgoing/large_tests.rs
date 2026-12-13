@@ -31,11 +31,14 @@ fn streaming_roundtrip(size: u64) {
         else {
             panic!("missing file offer")
         };
+        let [offer] = offer.as_slice() else {
+            panic!("expected one file")
+        };
         session
             .send_bytes(wire::encode_share(&ShareMessage::Accepted).unwrap())
             .unwrap();
         session.begin_file_transfer();
-        let mut sink = FileSink::new(&offer, directory.path(), MAX_OUTGOING_BYTES).unwrap();
+        let mut sink = FileSink::new(offer, directory.path(), MAX_OUTGOING_BYTES).unwrap();
         let mut frames = 0;
         loop {
             match session.next().unwrap() {

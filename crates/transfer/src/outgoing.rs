@@ -1,5 +1,4 @@
-//! Explicit single-file outgoing operation, bound to a certificate-matched
-//! discovery result. No scanning, Google tokens, incoming listener or redirects.
+//! Explicit single-file outgoing operation, bound to the selected discovery mode. No scanning, Google tokens, incoming listener or redirects.
 use nearlane_core::Text;
 #[cfg(test)]
 mod large_tests;
@@ -11,7 +10,7 @@ use crate::{
     validate_filename,
 };
 use nearlane_certificates::{OwnDeviceIdentity, PeerRole, RemoteCertificate};
-use nearlane_discovery::OwnDevice;
+use nearlane_discovery::{OwnDevice, PublicDevice};
 use nearlane_protocol::{
     connection,
     secure::SecureChannel,
@@ -78,9 +77,9 @@ impl SendProgress {
     pub fn text(self) -> Text {
         match self.phase {
             SendPhase::Preparing => Text::new("Preparing the selected file…"),
-            SendPhase::Connecting => Text::new("Connecting to the selected own device…"),
+            SendPhase::Connecting => Text::new("Connecting to the selected device…"),
             SendPhase::Securing => Text::new("Establishing the encrypted Nearby connection…"),
-            SendPhase::Verifying => Text::new("Checking private device keys in both directions…"),
+            SendPhase::Verifying => Text::new("Checking the connection…"),
             SendPhase::AwaitingAcceptance => Text::new("Waiting for the phone to accept the file…"),
             SendPhase::Sending => Text::with_args(
                 "Sending %1 of %2 bytes…",
@@ -93,7 +92,7 @@ impl SendProgress {
                 Text::new("File bytes sent. Waiting for the phone's acknowledgement…")
             }
             SendPhase::Completed => Text::with_args(
-                "The verified device acknowledged %1 bytes.",
+                "The receiving device acknowledged %1 bytes.",
                 [Text::literal(self.total_bytes)],
             ),
         }
@@ -196,9 +195,21 @@ impl fmt::Display for SendFailure {
 }
 impl std::error::Error for SendFailure {}
 
+enum Target {
+    Own(OwnDevice, OwnDeviceIdentity),
+    Public(PublicDevice),
+}
+
+pub(crate) enum Authentication<'a> {
+    Own(&'a OwnDeviceIdentity, &'a RemoteCertificate),
+    Compare(&'a Mutex<Option<(u64, u16)>>),
+}
+
 /// One cancellable outgoing operation. Drop discards late results and shuts down
 /// an established socket; connection establishment itself has a five-second bound.
 pub struct SendJob {
+    comparison: Arc<Mutex<Option<(u64, u16)>>>,
+    public: bool,
     cancellation: Cancellation,
     socket: Arc<Mutex<Option<TcpStream>>>,
     progress: Arc<Mutex<SendProgress>>,
@@ -224,7 +235,36 @@ impl SendJob {
         identity: OwnDeviceIdentity,
         path: PathBuf,
     ) -> Result<Self, SendFailure> {
-        if !peer.is_recent() {
+        Self::spawn(Target::Own(peer, identity), path)
+    }
+    /// User-selected public destination. Content is gated on local code confirmation.
+    pub fn start_public(peer: PublicDevice, path: PathBuf) -> Result<Self, SendFailure> {
+        Self::spawn(Target::Public(peer), path)
+    }
+    /// Whether this operation is independent of account credentials.
+    pub fn is_public(&self) -> bool {
+        self.public
+    }
+    /// Ephemeral request ID and comparison code. Never log either value.
+    pub fn comparison(&self) -> Option<(u64, u16)> {
+        *self.comparison.lock().ok()?
+    }
+    /// A stale UI action cannot confirm a later session.
+    pub fn confirm_code(&self, id: u64) {
+        if let Ok(mut pending) = self.comparison.lock()
+            && pending.is_some_and(|(current, _)| current == id)
+        {
+            *pending = None;
+        }
+    }
+    fn spawn(target: Target, path: PathBuf) -> Result<Self, SendFailure> {
+        let (recent, address, public) = match &target {
+            Target::Own(peer, _) => (peer.is_recent(), peer.socket_address(), false),
+            Target::Public(peer) => (peer.is_recent(), peer.socket_address(), true),
+        };
+        let comparison = Arc::new(Mutex::new(None));
+        let gate = Arc::clone(&comparison);
+        if !recent {
             return Err(failure(
                 SendPhase::Preparing,
                 SendFailureKind::StaleDiscovery,
@@ -253,7 +293,7 @@ impl SendJob {
                     phase = SendPhase::Connecting;
                     set(&worker_progress, phase, 0, size);
                     let stream = TcpStream::connect_timeout(
-                        &SocketAddr::V4(peer.socket_address()),
+                        &SocketAddr::V4(address),
                         Duration::from_secs(5),
                     )
                     .map_err(|_| failure(phase, SendFailureKind::Connection))?;
@@ -267,18 +307,16 @@ impl SendJob {
                     if stop.is_cancelled() {
                         return Err(failure(phase, SendFailureKind::Cancelled));
                     }
-                    send_stream(
-                        stream,
-                        &mut file,
-                        (name, size),
-                        &identity,
-                        peer.certificate(),
-                        stop.clone(),
-                        |p| {
-                            phase = p.phase;
-                            set(&worker_progress, p.phase, p.bytes_sent, p.total_bytes)
-                        },
-                    )
+                    let auth = match &target {
+                        Target::Own(peer, identity) => {
+                            Authentication::Own(identity, peer.certificate())
+                        }
+                        Target::Public(_) => Authentication::Compare(&gate),
+                    };
+                    send_authenticated(stream, &mut file, (name, size), auth, stop.clone(), |p| {
+                        phase = p.phase;
+                        set(&worker_progress, p.phase, p.bytes_sent, p.total_bytes)
+                    })
                 })();
                 let outcome = if stop.is_cancelled() {
                     Err(failure(phase, SendFailureKind::Cancelled))
@@ -292,6 +330,8 @@ impl SendJob {
             })
             .map_err(|_| failure(SendPhase::Preparing, SendFailureKind::Worker))?;
         Ok(Self {
+            comparison,
+            public,
             cancellation,
             socket,
             progress,
@@ -362,12 +402,30 @@ fn open_source(path: &Path) -> std::io::Result<File> {
     }
     options.open(path)
 }
+#[cfg(test)]
 pub(crate) fn send_stream(
     stream: TcpStream,
     source: &mut impl std::io::Read,
     source_info: (String, u64),
     identity: &OwnDeviceIdentity,
     remote: &RemoteCertificate,
+    cancellation: Cancellation,
+    update: impl FnMut(SendProgress),
+) -> Result<FileSummary, SendFailure> {
+    send_authenticated(
+        stream,
+        source,
+        source_info,
+        Authentication::Own(identity, remote),
+        cancellation,
+        update,
+    )
+}
+pub(crate) fn send_authenticated(
+    stream: TcpStream,
+    source: &mut impl std::io::Read,
+    source_info: (String, u64),
+    auth: Authentication<'_>,
     cancellation: Cancellation,
     mut update: impl FnMut(SendProgress),
 ) -> Result<FileSummary, SendFailure> {
@@ -390,11 +448,19 @@ pub(crate) fn send_stream(
             *b = alphabet[(random[i] as usize) % alphabet.len()];
         }
         let nonce = i32::from_le_bytes(random[4..].try_into().map_err(|_| TransferError::Worker)?);
-        let request = connection::request(
-            &endpoint,
-            &connection::private_endpoint_info(identity.advertisement),
-            nonce,
-        )?;
+        let info = match auth {
+            Authentication::Own(identity, _) => {
+                connection::private_endpoint_info(identity.advertisement).to_vec()
+            }
+            Authentication::Compare(_) => {
+                let mut bytes = [0; 16];
+                rand::rngs::OsRng
+                    .try_fill_bytes(&mut bytes)
+                    .map_err(|_| TransferError::Worker)?;
+                nearlane_discovery::public_info(bytes)
+            }
+        };
+        let request = connection::request(&endpoint, &info, nonce)?;
         let channel = SecureChannel::initiate_nearby(DeadlineSocket::new(stream), &request)?;
         let mut session = Session::new(channel, cancellation);
         phase = SendPhase::Verifying;
@@ -403,7 +469,17 @@ pub(crate) fn send_stream(
             bytes_sent: 0,
             total_bytes: size,
         });
-        session.verify(&identity.certificate, remote, PeerRole::Sender)?;
+        match auth {
+            Authentication::Own(identity, remote) => {
+                session.verify(&identity.certificate, remote, PeerRole::Sender)?
+            }
+            Authentication::Compare(gate) => {
+                let code = session.pair_by_code()?;
+                session.begin_receive_consent();
+                *gate.lock().map_err(|_| TransferError::Worker)? =
+                    Some((u64::from_le_bytes(random), code));
+            }
+        }
         let offer = FileOffer {
             name,
             size,
@@ -417,14 +493,24 @@ pub(crate) fn send_stream(
             bytes_sent: 0,
             total_bytes: size,
         });
-        session.send_bytes(wire::encode_share(&ShareMessage::Introduction(
+        session.send_bytes(wire::encode_share(&ShareMessage::Introduction(vec![
             offer.clone(),
-        ))?)?;
+        ]))?)?;
         match wire::decode_share(&session.read_bytes()?)? {
             ShareMessage::Accepted => {}
             ShareMessage::Rejected => return Err(TransferError::Rejected),
             ShareMessage::Cancel => return Err(TransferError::Cancelled),
             _ => return Err(TransferError::Sequence),
+        }
+        if let Authentication::Compare(gate) = auth {
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            while gate.lock().map_err(|_| TransferError::Worker)?.is_some() {
+                if stop.is_cancelled() || std::time::Instant::now() >= deadline {
+                    return Err(TransferError::Cancelled);
+                }
+                session.poll_consent_control(&[])?;
+                std::thread::sleep(Duration::from_millis(50));
+            }
         }
         phase = SendPhase::Sending;
         update(SendProgress {

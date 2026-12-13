@@ -12,6 +12,8 @@ pub enum Visibility {
     /// Do not advertise or receive; outgoing discovery has a separate switch.
     #[default]
     Hidden,
+    /// A temporary, explicitly requested code-comparison listener.
+    Everyone,
     /// Permit only peers authenticated as contacts.
     Contacts,
     /// Permit only peers authenticated as the same account.
@@ -48,6 +50,8 @@ impl Capabilities {
     pub fn require(self, mode: Visibility) -> Result<(), UnavailableVisibility> {
         let supported = match mode {
             Visibility::Hidden => true,
+            // Public sessions are started explicitly, not via a certificate capability.
+            Visibility::Everyone => false,
             Visibility::Contacts => self.account_certificates && self.contacts,
             Visibility::OwnDevices => self.account_certificates,
         };

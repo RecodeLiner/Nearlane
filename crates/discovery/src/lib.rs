@@ -6,7 +6,55 @@ mod bluetooth;
 mod publication;
 mod watch;
 pub use bluetooth::match_bluetooth;
-pub use publication::PrivateAdvertisement;
+pub use publication::{PrivateAdvertisement, public_info};
+
+/// An unauthenticated LAN candidate. Its name must never imply account trust.
+#[derive(Clone)]
+pub struct PublicDevice {
+    name: String,
+    address: std::net::SocketAddrV4,
+    endpoint: [u8; 4],
+    discovered: Instant,
+}
+impl fmt::Debug for PublicDevice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PublicDevice([REDACTED])")
+    }
+}
+impl PublicDevice {
+    /// Untrusted name, for plain text display only.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+    /// Destination of this explicit user selection.
+    pub fn socket_address(&self) -> std::net::SocketAddrV4 {
+        self.address
+    }
+    /// Ephemeral endpoint for detecting stale UI selections.
+    pub fn endpoint(&self) -> [u8; 4] {
+        self.endpoint
+    }
+    /// Ignore stale mDNS candidates.
+    pub fn is_recent(&self) -> bool {
+        self.discovered.elapsed() <= Duration::from_secs(120)
+    }
+}
+fn public_device(info: &ResolvedService, ty: &str) -> Option<PublicDevice> {
+    let (ad, ip) = resolve_lan(info, ty)?;
+    if if_addrs::get_if_addrs()
+        .ok()?
+        .iter()
+        .any(|i| i.ip() == std::net::IpAddr::V4(ip))
+    {
+        return None;
+    }
+    Some(PublicDevice {
+        name: ad.untrusted_name?,
+        endpoint: ad.endpoint,
+        address: std::net::SocketAddrV4::new(ip, info.get_port()),
+        discovered: Instant::now(),
+    })
+}
 pub use watch::Watch;
 
 use mdns_sd::{ResolvedService, ServiceDaemon, ServiceEvent};
@@ -87,7 +135,6 @@ pub fn match_incoming(
 /// This still requires a live paired-key signature proof before any file use.
 #[derive(Clone)]
 pub struct OwnDevice {
-    service: String,
     name: String,
     certificate: Arc<RemoteCertificate>,
     endpoint: [u8; 4],
@@ -227,6 +274,29 @@ fn identify(
     ty: &str,
     certificates: &[Arc<RemoteCertificate>],
 ) -> Option<OwnDevice> {
+    let (ad, address) = resolve_lan(info, ty)?;
+    let now = now_seconds().ok()?;
+    for certificate in certificates {
+        if !certificate.for_own_device() {
+            continue;
+        }
+        if let Ok(metadata) = certificate.identify(ad.key, now) {
+            return Some(OwnDevice {
+                name: metadata.device_name().into(),
+                certificate: Arc::clone(certificate),
+                endpoint: ad.endpoint,
+                address,
+                port: info.get_port(),
+                discovered: Instant::now(),
+            });
+        }
+    }
+    None
+}
+fn resolve_lan(
+    info: &ResolvedService,
+    ty: &str,
+) -> Option<(advertisement::Advertisement, Ipv4Addr)> {
     if info.get_port() == 0 {
         return None;
     }
@@ -242,24 +312,7 @@ fn identify(
         .into_iter()
         .filter(|a| a.is_private() || a.is_link_local())
         .min()?;
-    let now = now_seconds().ok()?;
-    for certificate in certificates {
-        if !certificate.for_own_device() {
-            continue;
-        }
-        if let Ok(metadata) = certificate.identify(ad.key, now) {
-            return Some(OwnDevice {
-                service: fullname.into(),
-                name: metadata.device_name().into(),
-                certificate: Arc::clone(certificate),
-                endpoint: ad.endpoint,
-                address,
-                port: info.get_port(),
-                discovered: Instant::now(),
-            });
-        }
-    }
-    None
+    Some((ad, address))
 }
 
 #[cfg(test)]

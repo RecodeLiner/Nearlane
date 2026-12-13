@@ -285,7 +285,10 @@ fn envelope(transfer: Transfer) -> NearbyFrame {
     }
 }
 
-/// Single-file introduction metadata. Remote names must pass the file layer's
+/// Local resource bound on files per IntroductionFrame, in addition to the control byte limit.
+pub const MAX_OFFER_FILES: usize = 256;
+
+/// One entry in an introduction. Remote names must pass the file layer's
 /// containment checks before any output file is created.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FileMetadata {
@@ -304,8 +307,8 @@ pub struct FileMetadata {
 /// Sharing-layer messages supported after peer verification.
 #[derive(Debug, Eq, PartialEq)]
 pub enum ShareMessage {
-    /// One offered file.
-    Introduction(FileMetadata),
+    /// One list of FILE payloads accepted or declined together.
+    Introduction(Vec<FileMetadata>),
     /// Receiver accepted this introduction.
     Accepted,
     /// Receiver declined this introduction.
@@ -317,21 +320,24 @@ pub enum ShareMessage {
 /// Encode a bounded Quick Share sharing-layer message for a Nearby BYTES payload.
 pub fn encode_share(message: &ShareMessage) -> Result<Vec<u8>, WireError> {
     let v1 = match message {
-        ShareMessage::Introduction(meta) => {
-            validate_metadata(meta)?;
+        ShareMessage::Introduction(files) => {
+            validate_files(files)?;
             ShareV1 {
                 kind: Some(1),
                 introduction: Some(Introduction {
                     start_transfer: Some(true),
                     use_case: Some(1),
-                    files: vec![FileMeta {
-                        name: Some(meta.name.clone()),
-                        payload_id: Some(meta.payload_id),
-                        size: Some(meta.size as i64),
-                        mime_type: Some(meta.mime_type.clone()),
-                        id: Some(meta.attachment_id),
-                        ..Default::default()
-                    }],
+                    files: files
+                        .iter()
+                        .map(|meta| FileMeta {
+                            name: Some(meta.name.clone()),
+                            payload_id: Some(meta.payload_id),
+                            size: Some(meta.size as i64),
+                            mime_type: Some(meta.mime_type.clone()),
+                            id: Some(meta.attachment_id),
+                            ..Default::default()
+                        })
+                        .collect(),
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -353,15 +359,17 @@ pub fn encode_share(message: &ShareMessage) -> Result<Vec<u8>, WireError> {
             ..Default::default()
         },
     };
-    Ok(ShareFrame {
+    let frame = ShareFrame {
         version: Some(1),
         v1: Some(v1),
+    };
+    if frame.encoded_len() > MAX_CONTROL_BYTES {
+        return Err(WireError::Size);
     }
-    .encode_to_vec())
+    Ok(frame.encode_to_vec())
 }
 
-/// Decode the initial one-file sharing subset. Multi-file, text, folders, Wi-Fi
-/// credentials and app packages are explicitly unsupported at this stage.
+/// Decode file-only introductions. Never accept just part of a mixed offer.
 pub fn decode_share(bytes: &[u8]) -> Result<ShareMessage, WireError> {
     if bytes.len() > MAX_CONTROL_BYTES {
         return Err(WireError::Size);
@@ -382,7 +390,7 @@ pub fn decode_share(bytes: &[u8]) -> Result<ShareMessage, WireError> {
     match v1.kind {
         Some(1) if v1.response.is_none() => {
             let intro = v1.introduction.ok_or(WireError::Invalid)?;
-            if intro.files.len() != 1
+            if !(1..=MAX_OFFER_FILES).contains(&intro.files.len())
                 || !intro.text.is_empty()
                 || !intro.wifi.is_empty()
                 || !intro.apps.is_empty()
@@ -390,22 +398,25 @@ pub fn decode_share(bytes: &[u8]) -> Result<ShareMessage, WireError> {
             {
                 return Err(WireError::Unsupported);
             }
-            let file = intro.files.into_iter().next().ok_or(WireError::Invalid)?;
-            if file.parent_folder.is_some_and(|s| !s.is_empty()) {
-                return Err(WireError::Unsupported);
+            let mut files = Vec::with_capacity(intro.files.len());
+            for file in intro.files {
+                if file.parent_folder.is_some_and(|s| !s.is_empty()) {
+                    return Err(WireError::Unsupported);
+                }
+                let meta = FileMetadata {
+                    name: file.name.ok_or(WireError::Invalid)?,
+                    payload_id: file.payload_id.ok_or(WireError::Invalid)?,
+                    size: u64::try_from(file.size.ok_or(WireError::Invalid)?)
+                        .map_err(|_| WireError::Invalid)?,
+                    attachment_id: file.id.ok_or(WireError::Invalid)?,
+                    mime_type: file
+                        .mime_type
+                        .unwrap_or_else(|| "application/octet-stream".into()),
+                };
+                files.push(meta);
             }
-            let meta = FileMetadata {
-                name: file.name.ok_or(WireError::Invalid)?,
-                payload_id: file.payload_id.ok_or(WireError::Invalid)?,
-                size: u64::try_from(file.size.ok_or(WireError::Invalid)?)
-                    .map_err(|_| WireError::Invalid)?,
-                attachment_id: file.id.ok_or(WireError::Invalid)?,
-                mime_type: file
-                    .mime_type
-                    .unwrap_or_else(|| "application/octet-stream".into()),
-            };
-            validate_metadata(&meta)?;
-            Ok(ShareMessage::Introduction(meta))
+            validate_files(&files)?;
+            Ok(ShareMessage::Introduction(files))
         }
         Some(2) if v1.introduction.is_none() => match v1.response.and_then(|r| r.status) {
             Some(1) => Ok(ShareMessage::Accepted),
@@ -463,6 +474,20 @@ pub fn diagnostic_share_shape(bytes: &[u8]) -> String {
         }
     }
     summary
+}
+
+fn validate_files(files: &[FileMetadata]) -> Result<(), WireError> {
+    if !(1..=MAX_OFFER_FILES).contains(&files.len()) {
+        return Err(WireError::Size);
+    }
+    let mut ids = std::collections::HashSet::with_capacity(files.len());
+    for file in files {
+        validate_metadata(file)?;
+        if file.payload_id == 0 || !ids.insert(file.payload_id) {
+            return Err(WireError::Invalid);
+        }
+    }
+    Ok(())
 }
 
 fn validate_metadata(meta: &FileMetadata) -> Result<(), WireError> {
@@ -664,14 +689,51 @@ struct Response {
 mod tests {
     use super::*;
     #[test]
+    fn introduction_rejects_ambiguous_or_mixed_batches_before_consent() {
+        let file = |id| FileMeta {
+            name: Some("photo.jpg".into()),
+            payload_id: Some(id),
+            id: Some(id),
+            size: Some(12),
+            ..Default::default()
+        };
+        let encode = |files, text| {
+            ShareFrame {
+                version: Some(1),
+                v1: Some(ShareV1 {
+                    kind: Some(1),
+                    introduction: Some(Introduction {
+                        files,
+                        text,
+                        ..Default::default()
+                    }),
+                    ..Default::default()
+                }),
+            }
+            .encode_to_vec()
+        };
+        for files in [
+            vec![],
+            vec![file(1), file(1)],
+            vec![file(1), file(0)],
+            (1..=MAX_OFFER_FILES as i64 + 1).map(file).collect(),
+        ] {
+            assert!(decode_share(&encode(files, vec![])).is_err());
+        }
+        assert!(decode_share(&encode(vec![file(1), file(2)], vec![vec![]])).is_err());
+        let message = decode_share(&encode(vec![file(-7), file(8)], vec![])).unwrap();
+        assert!(matches!(message, ShareMessage::Introduction(files) if files.len() == 2));
+    }
+
+    #[test]
     fn introduction_sets_google_nearby_share_start_fields() {
-        let encoded = encode_share(&ShareMessage::Introduction(FileMetadata {
+        let encoded = encode_share(&ShareMessage::Introduction(vec![FileMetadata {
             name: "data.bin".into(),
             payload_id: 7,
             size: 3,
             attachment_id: 8,
             mime_type: "application/octet-stream".into(),
-        }))
+        }]))
         .unwrap();
         // IntroductionFrame: bool start_transfer = 6; NEARBY_SHARE use_case = 8.
         assert!(encoded.ends_with(&[48, 1, 64, 1]));
@@ -846,7 +908,7 @@ mod tests {
             attachment_id: 8,
             mime_type: "application/octet-stream".into(),
         };
-        let message = ShareMessage::Introduction(metadata);
+        let message = ShareMessage::Introduction(vec![metadata]);
         assert_eq!(
             decode_share(&encode_share(&message).unwrap()).unwrap(),
             message

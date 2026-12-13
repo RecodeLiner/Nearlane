@@ -46,7 +46,11 @@ pub fn private_endpoint_info(key: nearlane_certificates::EncryptedMetadataKey) -
 
 /// Initial plain request; advertise only the implemented Wi-Fi LAN medium.
 pub fn request(endpoint: &[u8; 4], info: &[u8], nonce: i32) -> Result<Vec<u8>, WireError> {
-    if info.len() != 17 || !matches!(info[0], 0x10 | 0x16) {
+    let private = info.len() == 17 && matches!(info[0], 0x10 | 0x16);
+    let named = (19..=131).contains(&info.len())
+        && info[0] == 0x06
+        && usize::from(info[17]) == info.len() - 18;
+    if !private && !named {
         return Err(WireError::Invalid);
     }
     let body = Request {

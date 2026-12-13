@@ -33,7 +33,7 @@ pub(crate) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let smoke = args == ["--smoke-test"];
     let preview = args.first().is_some_and(|a| a == "--preview") && args.len() >= 2;
     if !smoke && !preview {
-        return Err("Usage: nearlane-slint [--smoke-test | --preview /absolute/image.png [--compact] [--dark] [--page send|receive|settings] [--scene devices|incoming] [--language en|ru]]".into());
+        return Err("Usage: nearlane-slint [--smoke-test | --preview /absolute/image.png [--compact] [--dark] [--page send|receive|settings] [--scene devices|incoming|compare] [--language en|ru]]".into());
     }
     let root = tempfile::tempdir()?;
     let config = root.path().join("runtime/oauth-client.json");
@@ -136,7 +136,21 @@ pub(crate) fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         snapshot.selected_send_name = "example.txt".into();
         snapshot.receive_directory = "/home/demo/Downloads/Nearlane".into();
         snapshot.own_devices = vec!["Demo phone".into()];
-        if scene == "incoming" {
+        if scene == "compare" {
+            snapshot.account_authorized = false;
+            snapshot.own_devices.clear();
+            snapshot.discovery_available = false;
+            if value("--page") == Some("receive") {
+                snapshot.public_receiving = true;
+                snapshot.receive_pending = true;
+                snapshot.receive_code = "0123".into();
+                snapshot.incoming_offer = "example.txt · 94 B".into();
+            } else {
+                snapshot.transfer_busy = true;
+                snapshot.send_code = "0123".into();
+                snapshot.transfer_status.clear();
+            }
+        } else if scene == "incoming" {
             snapshot.receive_pending = true;
             snapshot.incoming_offer = "Demo phone\nexample.txt\n94 B".into();
         }
@@ -234,7 +248,7 @@ fn check_shortcuts(window: &MainWindow) {
         .on_choose_file(move || observed.set(observed.get() + 1));
     let original = window.get_state();
     let mut state = original.clone();
-    for (authorized, busy, expected) in [(false, false, 0), (true, true, 0), (true, false, 1)] {
+    for (authorized, busy, expected) in [(true, true, 0), (false, false, 1), (true, false, 2)] {
         state.account_authorized = authorized;
         state.transfer_busy = busy;
         window.set_state(state.clone());

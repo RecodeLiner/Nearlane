@@ -32,6 +32,10 @@ pub(crate) fn actions(
             Action::RestoreSignIn => Command::RestoreSignIn,
             Action::PrepareDevices => Command::PrepareOwnDevices,
             Action::FindDevices => Command::FindOwnDevices,
+            Action::FindPublic => Command::FindPublicDevices,
+            Action::StopSearch => Command::StopPublicSearch,
+            Action::ReceivePublic => Command::ReceivePublic,
+            Action::StopPublic => Command::StopPublic,
             Action::CancelDiscovery => Command::CancelDiscovery,
             Action::CancelTransfer => Command::CancelTransfer,
             Action::StartReceiving => Command::StartReceiving,
@@ -59,6 +63,23 @@ pub(crate) fn actions(
     global.on_choose_destination(move || {
         if let Some(path) = rfd::FileDialog::new().pick_folder() {
             let _ = tx.send(Command::SelectDestination(path));
+        }
+    });
+    let tx = sender.clone();
+    let current = Rc::clone(&displayed);
+    global.on_send_public(move |index| {
+        if let Ok(index) = usize::try_from(index) {
+            let _ = tx.send(Command::SendPublic {
+                index,
+                devices_revision: current.borrow().devices_revision,
+            });
+        }
+    });
+    let tx = sender.clone();
+    let current = Rc::clone(&displayed);
+    global.on_confirm_code(move || {
+        if let Some(id) = current.borrow().comparison_id {
+            let _ = tx.send(Command::ConfirmCode(id));
         }
     });
     let tx = sender.clone();
@@ -145,6 +166,11 @@ pub(crate) fn state(snapshot: &Snapshot) -> UiState {
         discovery_busy: snapshot.discovery_busy,
         discovery_available: snapshot.discovery_available,
         own_devices: model(&snapshot.own_devices),
+        public_devices: model(&snapshot.public_devices),
+        public_search: snapshot.public_search,
+        public_receiving: snapshot.public_receiving,
+        send_code: snapshot.send_code.as_str().into(),
+        receive_code: snapshot.receive_code.as_str().into(),
         devices_revision: snapshot.devices_revision as i32,
         bluetooth_devices: model(&snapshot.bluetooth_devices),
         bluetooth_status: snapshot.bluetooth_status.as_str().into(),

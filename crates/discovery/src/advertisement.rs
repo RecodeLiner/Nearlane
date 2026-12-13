@@ -11,10 +11,11 @@ use sha2::{Digest as _, Sha256};
 
 use crate::DiscoveryError;
 
-/// Decoded discovery material. Peer names from public advertisements are ignored.
+/// Only the explicit unpaired browser may display an advertised name.
 pub(crate) struct Advertisement {
     pub key: EncryptedMetadataKey,
     pub endpoint: [u8; 4],
+    pub untrusted_name: Option<String>,
 }
 
 pub(crate) fn service_type() -> String {
@@ -65,13 +66,24 @@ pub(super) fn decode_info(info: &[u8], endpoint: [u8; 4]) -> Result<Advertisemen
     let key = EncryptedMetadataKey::from_bytes(&info[1..17])
         .map_err(|_| DiscoveryError::Advertisement)?;
     let mut cursor = 17;
+    let mut untrusted_name = None;
     if info[0] & 16 == 0 {
         let length = *info.get(cursor).ok_or(DiscoveryError::Advertisement)? as usize;
         cursor += 1;
         if length == 0 || cursor + length > info.len() {
             return Err(DiscoveryError::Advertisement);
         }
-        cursor += length; // Never use the unauthenticated advertised name.
+        untrusted_name = std::str::from_utf8(&info[cursor..cursor + length])
+            .ok()
+            .filter(|s| {
+                !s.trim().is_empty()
+                    && !s.chars().any(|c| {
+                        c.is_control()
+                            || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+                    })
+            })
+            .map(|s| s.trim().to_owned());
+        cursor += length;
     }
     while cursor < info.len() {
         let tail = &info[cursor..];
@@ -80,7 +92,11 @@ pub(super) fn decode_info(info: &[u8], endpoint: [u8; 4]) -> Result<Advertisemen
         }
         cursor += 2 + tail[1] as usize;
     }
-    Ok(Advertisement { key, endpoint })
+    Ok(Advertisement {
+        key,
+        endpoint,
+        untrusted_name,
+    })
 }
 
 #[cfg(test)]

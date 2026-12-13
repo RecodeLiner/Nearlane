@@ -24,22 +24,30 @@ impl OfferNotifications {
         if self.current != id {
             self.clear();
             self.current = id;
-            if enabled && let Some(offer) = service.incoming_offer() {
+            // Public consent belongs in the comparison prompt, never a one-click OS action.
+            if enabled
+                && !service.public_receiving()
+                && let Some(offer) = service.incoming_offer()
+            {
                 let tr = |s| i18n::translate(language, "Backend", s);
-                self.job = FileNotification::new(&offer.sender, &offer.name, offer.bytes)
-                    .and_then(|r| {
-                        r.localized(
-                            &tr("Incoming file"),
-                            &tr("Accept"),
-                            &tr("Decline"),
-                            &i18n::render(
-                                language,
-                                &Text::with_args("%1 B", [Text::literal(offer.bytes)]),
-                            ),
-                        )
-                    })
-                    .and_then(ActionNotification::show)
-                    .ok();
+                self.job = FileNotification::new(
+                    &offer.sender,
+                    &i18n::render(language, &offer.label()),
+                    offer.bytes,
+                )
+                .and_then(|r| {
+                    r.localized(
+                        &tr("Incoming transfer"),
+                        &tr("Accept"),
+                        &tr("Decline"),
+                        &i18n::render(
+                            language,
+                            &Text::with_args("%1 B", [Text::literal(offer.bytes)]),
+                        ),
+                    )
+                })
+                .and_then(ActionNotification::show)
+                .ok();
                 self.suppress_fallback = self.job.is_some();
             }
         }

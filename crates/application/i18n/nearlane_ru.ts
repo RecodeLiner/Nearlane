@@ -20,6 +20,10 @@
       <translation>%1 Б</translation>
     </message>
     <message>
+      <source>%1 · %2 bytes</source>
+      <translation>%1 · %2 байт</translation>
+    </message>
+    <message>
       <source>A private-device operation is already running.</source>
       <translation>Настройка приватных устройств уже выполняется.</translation>
     </message>
@@ -28,16 +32,20 @@
       <translation>Вход в аккаунт уже выполняется.</translation>
     </message>
     <message>
-      <source>A verified own device wants to send a file. Accept or decline below.</source>
-      <translation>Проверенное устройство вашего аккаунта предлагает файл. Примите или отклоните его ниже.</translation>
+      <source>A verified own device wants to send files. Accept or decline the entire transfer.</source>
+      <translation>Проверенное устройство вашего аккаунта отправляет файлы. Примите или отклоните всю передачу.</translation>
     </message>
     <message>
       <source>Accept</source>
       <translation>Принять</translation>
     </message>
     <message>
-      <source>Accepting a file from your verified own device…</source>
-      <translation>Принимаем файл от проверенного устройства вашего аккаунта…</translation>
+      <source>Accept only if both devices show the same code.</source>
+      <translation>Принимайте файлы, только если коды на обоих устройствах совпадают.</translation>
+    </message>
+    <message>
+      <source>Accepting a transfer from your verified own device…</source>
+      <translation>Принимаем передачу от проверенного устройства вашего аккаунта…</translation>
     </message>
     <message>
       <source>Access was declined in the browser.</source>
@@ -100,8 +108,8 @@
       <translation>Обмен сертификатами превысил допустимый лимит.</translation>
     </message>
     <message>
-      <source>Checking private device keys in both directions…</source>
-      <translation>Проверяем приватные ключи обоих устройств…</translation>
+      <source>Checking the connection…</source>
+      <translation>Проверяем соединение…</translation>
     </message>
     <message>
       <source>Checking the permission returned by Google…</source>
@@ -112,12 +120,8 @@
       <translation>Сначала выберите папку для полученных файлов.</translation>
     </message>
     <message>
-      <source>Choose a destination folder to enable private receiving.</source>
-      <translation>Выберите папку, чтобы включить приватный приём.</translation>
-    </message>
-    <message>
-      <source>Choose a file and send it to a discovered own device. One file up to 64 GiB.</source>
-      <translation>Выберите файл и отправьте на найденное устройство вашего аккаунта. Один файл до 64 ГиБ.</translation>
+      <source>Choose a file and a nearby device.</source>
+      <translation>Выберите файл и устройство поблизости.</translation>
     </message>
     <message>
       <source>Choose a file first.</source>
@@ -140,8 +144,8 @@
       <translation>Подключение</translation>
     </message>
     <message>
-      <source>Connecting to the selected own device…</source>
-      <translation>Подключаемся к выбранному устройству вашего аккаунта…</translation>
+      <source>Connecting to the selected device…</source>
+      <translation>Подключаемся к выбранному устройству…</translation>
     </message>
     <message>
       <source>Contacts are available.</source>
@@ -228,12 +232,12 @@
       <translation>Все байты отправлены, но подтверждение от телефона не получено. Проверьте телефон перед повторной отправкой.</translation>
     </message>
     <message>
-      <source>File received</source>
-      <translation>Файл получен</translation>
+      <source>Files saved: %1. Total: %2 bytes.</source>
+      <translation>Сохранено файлов: %1. Всего: %2 байт.</translation>
     </message>
     <message>
-      <source>File saved: %1 bytes. Preparing to receive another file.</source>
-      <translation>Файл сохранён: %1 байт. Готовимся принять следующий файл.</translation>
+      <source>Files: %1</source>
+      <translation>Файлов: %1</translation>
     </message>
     <message>
       <source>Find and select an own device first.</source>
@@ -272,12 +276,8 @@
       <translation>Входящее соединение оборвалось на шаге %1. Файл не принят.</translation>
     </message>
     <message>
-      <source>Incoming file</source>
-      <translation>Входящий файл</translation>
-    </message>
-    <message>
-      <source>Incoming file declined. No file was saved.</source>
-      <translation>Входящий файл отклонён. Ничего не сохранено.</translation>
+      <source>Incoming transfer</source>
+      <translation>Входящая передача</translation>
     </message>
     <message>
       <source>Local sign-in configuration is missing, invalid, or not private.</source>
@@ -344,6 +344,10 @@
       <translation>Подготовка</translation>
     </message>
     <message>
+      <source>Preparing a comparison code…</source>
+      <translation>Готовим код для сверки…</translation>
+    </message>
+    <message>
       <source>Preparing temporary certificates for your own devices…</source>
       <translation>Подготавливаем временные сертификаты ваших устройств…</translation>
     </message>
@@ -376,6 +380,10 @@
       <translation>Настройка приватных устройств отменена.</translation>
     </message>
     <message>
+      <source>Public reception expired.</source>
+      <translation>Время приёма от всех истекло.</translation>
+    </message>
+    <message>
       <source>Quick Share permission granted. Receiving starts only when you enable it.</source>
       <translation>Разрешение Quick Share получено. Приём работает, когда он включён в настройках.</translation>
     </message>
@@ -394,6 +402,10 @@
     <message>
       <source>Receiving %1 of %2 bytes…</source>
       <translation>Получено %1 из %2 байт…</translation>
+    </message>
+    <message>
+      <source>Receiving is off.</source>
+      <translation>Приём выключен.</translation>
     </message>
     <message>
       <source>Receiving stopped. The computer is hidden.</source>
@@ -496,12 +508,12 @@
       <translation>Запускаем приватный приём по Wi-Fi…</translation>
     </message>
     <message>
-      <source>The Nearby connection could not be established securely.</source>
-      <translation>Не удалось безопасно установить соединение Nearby.</translation>
+      <source>Starting temporary reception…</source>
+      <translation>Включаем временный приём…</translation>
     </message>
     <message>
-      <source>The file was saved to the selected folder.</source>
-      <translation>Файл сохранён в выбранную папку.</translation>
+      <source>The Nearby connection could not be established securely.</source>
+      <translation>Не удалось безопасно установить соединение Nearby.</translation>
     </message>
     <message>
       <source>The in-memory session expired. Sign in again.</source>
@@ -540,6 +552,10 @@
       <translation>Фоновый приём неожиданно остановился.</translation>
     </message>
     <message>
+      <source>The receiving device acknowledged %1 bytes.</source>
+      <translation>Устройство подтвердило получение %1 байт.</translation>
+    </message>
+    <message>
       <source>The receiving device declined or cancelled the transfer.</source>
       <translation>Принимающее устройство отклонило или отменило передачу.</translation>
     </message>
@@ -562,14 +578,6 @@
     <message>
       <source>The transfer worker stopped unexpectedly.</source>
       <translation>Фоновая передача неожиданно остановилась.</translation>
-    </message>
-    <message>
-      <source>The verified device acknowledged %1 bytes.</source>
-      <translation>Проверенное устройство подтвердило получение %1 байт.</translation>
-    </message>
-    <message>
-      <source>The verified receiving device acknowledged %1 bytes.</source>
-      <translation>Проверенное принимающее устройство подтвердило получение %1 байт.</translation>
     </message>
     <message>
       <source>This computer (Nearlane)</source>
@@ -600,12 +608,24 @@
       <translation>Передача отменена. Если данные уже отправлялись, проверьте телефон перед повторной попыткой.</translation>
     </message>
     <message>
+      <source>Transfer declined. No files were saved.</source>
+      <translation>Передача отклонена. Ничего не сохранено.</translation>
+    </message>
+    <message>
+      <source>Transfer interrupted. Files saved: %1 of %2.</source>
+      <translation>Передача прервана. Сохранено файлов: %1 из %2.</translation>
+    </message>
+    <message>
       <source>Verifying</source>
       <translation>Проверка</translation>
     </message>
     <message>
       <source>Verifying the incoming device's private keys…</source>
       <translation>Проверяем приватные ключи входящего устройства…</translation>
+    </message>
+    <message>
+      <source>Visible as Nearlane for one connection, up to 10 minutes.</source>
+      <translation>Компьютер виден как Nearlane до первого подключения, не дольше 10 минут.</translation>
     </message>
     <message>
       <source>Waiting for the phone to accept the file…</source>
@@ -631,8 +651,16 @@
       <translation>Принять</translation>
     </message>
     <message>
-      <source>Accept this file?</source>
-      <translation>Принять файл?</translation>
+      <source>Accept only if both devices show the same code.</source>
+      <translation>Принимайте файлы, только если коды на обоих устройствах совпадают.</translation>
+    </message>
+    <message>
+      <source>Accept this transfer?</source>
+      <translation>Принять передачу?</translation>
+    </message>
+    <message>
+      <source>Applies to your devices only. Other senders always require code comparison.</source>
+      <translation>Только для своих устройств. Для остальных всегда нужна сверка кода.</translation>
     </message>
     <message>
       <source>Ask before receiving</source>
@@ -659,8 +687,8 @@
       <translation>Проверить поддержку контактов</translation>
     </message>
     <message>
-      <source>Choose a file and the device to send it to.</source>
-      <translation>Выберите файл и устройство, которому хотите его отправить.</translation>
+      <source>Choose Everyone on the other device and use the same Wi-Fi. Names are unverified. The file name and size are shared before you compare codes.</source>
+      <translation>Включите «Для всех» на другом устройстве в той же сети Wi-Fi. Имена устройств не проверены. Имя и размер файла передаются до сверки кодов.</translation>
     </message>
     <message>
       <source>Choose another file</source>
@@ -679,8 +707,12 @@
       <translation>Закрыть</translation>
     </message>
     <message>
-      <source>Connect the same Google account you use on your phone.</source>
-      <translation>Подключите тот же Google-аккаунт, что и на телефоне.</translation>
+      <source>Codes match</source>
+      <translation>Коды совпадают</translation>
+    </message>
+    <message>
+      <source>Compare this code on both devices. Cancel if the codes differ.</source>
+      <translation>Сверьте код на обоих устройствах. Если коды разные, отмените передачу.</translation>
     </message>
     <message>
       <source>Decline</source>
@@ -699,12 +731,12 @@
       <translation>Включать приём после входа и продолжать работу в трее.</translation>
     </message>
     <message>
-      <source>Enable receiving so your phone can find this computer.</source>
-      <translation>Включите приём, чтобы телефон мог найти этот компьютер.</translation>
+      <source>Everyone nearby</source>
+      <translation>Все поблизости</translation>
     </message>
     <message>
-      <source>Experimental version: one file up to 64 GiB, over Wi-Fi on the same network. Bluetooth helps discovery; Contacts mode is not available yet. Use a test account for testing.</source>
-      <translation>Экспериментальная версия: один файл до 64 ГиБ, передача по Wi-Fi в одной сети. Bluetooth помогает обнаружению; режим контактов пока недоступен. Для проверки используйте тестовый аккаунт.</translation>
+      <source>Experimental version: receive up to 256 files or send one file, up to 64 GiB per transfer over Wi-Fi on the same network. Bluetooth helps discovery; Contacts mode is not available yet. Use a test account for testing.</source>
+      <translation>Экспериментальная версия: приём до 256 файлов, отправка по одному, до 64 ГиБ за передачу по Wi-Fi в одной сети. Bluetooth помогает обнаружению; режим контактов пока недоступен. Используйте тестовый аккаунт.</translation>
     </message>
     <message>
       <source>Find devices in the background</source>
@@ -713,10 +745,6 @@
     <message>
       <source>Found over Bluetooth, waiting for Wi-Fi</source>
       <translation>Найдено по Bluetooth, ожидаем Wi-Fi</translation>
-    </message>
-    <message>
-      <source>Go to account</source>
-      <translation>Перейти к аккаунту</translation>
     </message>
     <message>
       <source>Google account</source>
@@ -731,10 +759,6 @@
       <translation>Устройства рядом</translation>
     </message>
     <message>
-      <source>On your phone, choose a file → Quick Share → Nearlane. You can minimize this window; the app will keep running in the system tray.</source>
-      <translation>На телефоне выберите файл → Quick Share → Nearlane. Окно можно свернуть: приложение продолжит работать в трее.</translation>
-    </message>
-    <message>
       <source>One file up to 64 GiB. The transfer will be encrypted.</source>
       <translation>Один файл до 64 ГиБ. Передача будет зашифрована.</translation>
     </message>
@@ -743,8 +767,8 @@
       <translation>Открыть Nearlane</translation>
     </message>
     <message>
-      <source>Preparing to receive</source>
-      <translation>Подготовка приёма</translation>
+      <source>Optional. Sign in only for private sharing with your own devices. Nearby sharing with a comparison code works without Google.</source>
+      <translation>Вход нужен только для приватного обмена со своими устройствами. Обмен по коду работает без аккаунта Google.</translation>
     </message>
     <message>
       <source>Quit</source>
@@ -753,6 +777,10 @@
     <message>
       <source>Receive</source>
       <translation>Получить</translation>
+    </message>
+    <message>
+      <source>Receive from everyone</source>
+      <translation>Принимать от всех</translation>
     </message>
     <message>
       <source>Receive from your devices</source>
@@ -783,6 +811,10 @@
       <translation>Сохранять файлы в</translation>
     </message>
     <message>
+      <source>Search</source>
+      <translation>Искать</translation>
+    </message>
+    <message>
       <source>Select a local OAuth JSON file. Its application parameters will be saved privately for future launches.</source>
       <translation>Выберите локальный JSON-файл OAuth. Параметры приложения будут сохранены с закрытым доступом для следующих запусков.</translation>
     </message>
@@ -795,20 +827,8 @@
       <translation>Настройки</translation>
     </message>
     <message>
-      <source>Show Accept and Decline buttons in the window and notification.</source>
-      <translation>Кнопки «Принять» и «Отклонить» в окне и уведомлении.</translation>
-    </message>
-    <message>
       <source>Show diagnostics</source>
       <translation>Показать диагностику</translation>
-    </message>
-    <message>
-      <source>Sign in to connect your devices.</source>
-      <translation>Войдите, чтобы подключить свои устройства.</translation>
-    </message>
-    <message>
-      <source>Sign in to receive files</source>
-      <translation>Для приёма нужен вход</translation>
     </message>
     <message>
       <source>Sign in with Google</source>
@@ -817,6 +837,14 @@
     <message>
       <source>Sign out</source>
       <translation>Выйти из аккаунта</translation>
+    </message>
+    <message>
+      <source>Stop public reception</source>
+      <translation>Остановить приём от всех</translation>
+    </message>
+    <message>
+      <source>Stop public reception before sending.</source>
+      <translation>Перед отправкой остановите приём от всех.</translation>
     </message>
     <message>
       <source>Stop receiving</source>
@@ -835,16 +863,20 @@
       <translation>Язык меняется сразу и сохраняется для следующих запусков.</translation>
     </message>
     <message>
-      <source>Use the same account on your phone and computer. Nearlane remembers your sign-in in the system credential store.</source>
-      <translation>На телефоне и компьютере нужен один аккаунт. Nearlane запоминает вход в системном хранилище учётных данных.</translation>
-    </message>
-    <message>
       <source>Uses a locally imported Quick Share configuration; that name may appear on the consent page. Nearlane is an independent project, not affiliated with Google or Samsung.</source>
       <translation>Используется локально импортированная конфигурация Quick Share; это имя может отображаться на странице согласия. Nearlane - независимый проект, не связанный с Google или Samsung.</translation>
     </message>
     <message>
+      <source>Visible as Nearlane on this Wi-Fi for one connection, up to 10 minutes. Always compare codes before accepting.</source>
+      <translation>В этой сети Wi-Fi компьютер будет виден как Nearlane до первого подключения, не дольше 10 минут. Перед приёмом сверьте коды.</translation>
+    </message>
+    <message>
       <source>What would you like to send?</source>
       <translation>Что отправим?</translation>
+    </message>
+    <message>
+      <source>Your devices</source>
+      <translation>Свои устройства</translation>
     </message>
   </context>
 </TS>

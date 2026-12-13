@@ -3,7 +3,7 @@ import { AboutSlint } from "std-widgets.slint";
 import { Heading, Body } from "components.slint";
 import { UiState } from "state.slint";
 import { I18n } from "i18n.slint";
-import { Actions } from "actions.slint";
+import { Actions, Action } from "actions.slint";
 import { SendPage } from "pages/send.slint";
 import { ReceivePage } from "pages/receive.slint";
 import { SettingsPage } from "pages/settings.slint";
@@ -49,7 +49,7 @@ export component MainWindow inherits MaterialWindow {
         KeyBinding { keys: @keys(Alt + "3"); activated => { root.page = 2; } }
         KeyBinding {
             keys: @keys(Control + O);
-            enabled: root.state.account-authorized && !root.state.transfer-busy;
+            enabled: !root.state.transfer-busy;
             activated => {
                 root.page = 0;
                 Actions.choose-file();
@@ -82,8 +82,8 @@ export component MainWindow inherits MaterialWindow {
                     }
                     // Keep each page instance alive across navigation and resizing.
                     Rectangle {
-                        SendPage { visible: root.page == 0; state: root.state; settings => { root.page=2; } }
-                        ReceivePage { visible: root.page == 1; state: root.state; settings => { root.page=2; } }
+                        SendPage { visible: root.page == 0; state: root.state; }
+                        ReceivePage { visible: root.page == 1; state: root.state; }
                         SettingsPage { visible: root.page == 2; state: root.state; }
                     }
                 }
@@ -104,6 +104,7 @@ export component Tray inherits SystemTrayIcon {
     Menu {
         MenuItem { title: I18n.tr("Open Nearlane"); activated => { Actions.open-window(); } }
         MenuItem { title: I18n.tr("About Nearlane"); activated => { Actions.about(); } }
+        MenuItem { title: I18n.tr("Stop public reception"); enabled: root.state.public-receiving; activated => { Actions.action(Action.stop-public); } }
         MenuItem { title: I18n.tr("Receive from your devices"); checkable: true; checked: root.state.background-receiving; activated => { Actions.receiving(!root.state.background-receiving,root.state.confirm-each-file); } }
         MenuItem { title: I18n.tr("Find devices in the background"); checkable: true; checked: root.state.continuous-discovery; activated => { Actions.discovery(!root.state.continuous-discovery); } }
         MenuSeparator {}

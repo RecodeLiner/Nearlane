@@ -236,7 +236,16 @@ impl FileSink {
         Ok(self.complete)
     }
 
-    pub(crate) fn finish(mut self) -> Result<ReceivedFile, TransferError> {
+    pub(crate) fn finish(self) -> Result<ReceivedFile, TransferError> {
+        self.publish(0)
+    }
+
+    /// Incoming shares may contain several different files with the same basename.
+    pub(crate) fn finish_unique(self) -> Result<ReceivedFile, TransferError> {
+        self.publish(1000)
+    }
+
+    fn publish(mut self, max_suffix: usize) -> Result<ReceivedFile, TransferError> {
         if !self.complete || self.failed || self.offset != self.offer.size {
             return Err(TransferError::Sequence);
         }
@@ -246,9 +255,29 @@ impl FileSink {
             bytes: self.offset,
             sha256: self.digest.finalize().into(),
         };
-        self.temporary
-            .persist_noclobber(&self.destination)
-            .map_err(|e| TransferError::Io(e.error))?;
+        let mut suffix = 0;
+        // Retry only atomic no-clobber operations, never check-then-replace.
+        while let Err(error) = self.temporary.persist_noclobber(&self.destination) {
+            if error.error.kind() != std::io::ErrorKind::AlreadyExists || suffix == max_suffix {
+                return Err(TransferError::Io(error.error));
+            }
+            self.temporary = error.file;
+            suffix += 1;
+            let original = Path::new(&self.offer.name);
+            let stem = original
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .ok_or(TransferError::Filename)?;
+            let ext = &self.offer.name[stem.len()..];
+            let tail = format!(" ({suffix}){ext}");
+            let mut end = stem.len().min(255usize.saturating_sub(tail.len()));
+            while !stem.is_char_boundary(end) {
+                end -= 1;
+            }
+            let name = format!("{}{tail}", &stem[..end]);
+            validate_filename(&name)?;
+            self.destination.set_file_name(name);
+        }
         Ok(ReceivedFile {
             path: self.destination,
             summary,
