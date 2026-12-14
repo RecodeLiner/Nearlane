@@ -687,10 +687,6 @@
       <translation>Проверить поддержку контактов</translation>
     </message>
     <message>
-      <source>Choose Everyone on the other device and use the same Wi-Fi. Names are unverified. The file name and size are shared before you compare codes.</source>
-      <translation>Включите «Для всех» на другом устройстве в той же сети Wi-Fi. Имена устройств не проверены. Имя и размер файла передаются до сверки кодов.</translation>
-    </message>
-    <message>
       <source>Choose another file</source>
       <translation>Выбрать другой файл</translation>
     </message>
@@ -741,6 +737,10 @@
     <message>
       <source>Find devices in the background</source>
       <translation>Искать устройства в фоне</translation>
+    </message>
+    <message>
+      <source>For other devices, choose Everyone on the same Wi-Fi. Public names are unverified. File name and size are shared before code comparison.</source>
+      <translation>Для других устройств включите «Для всех» в той же сети Wi-Fi. Публичные имена не проверены. Имя и размер файла передаются до сверки кодов.</translation>
     </message>
     <message>
       <source>Found over Bluetooth, waiting for Wi-Fi</source>
@@ -813,6 +813,10 @@
     <message>
       <source>Search</source>
       <translation>Искать</translation>
+    </message>
+    <message>
+      <source>Search also checks your devices below. They do not need Everyone visibility.</source>
+      <translation>Поиск также покажет ваши устройства в разделе «Свои устройства» ниже. Для них включать «Для всех» не нужно.</translation>
     </message>
     <message>
       <source>Select a local OAuth JSON file. Its application parameters will be saved privately for future launches.</source>

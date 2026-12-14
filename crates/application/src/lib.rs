@@ -59,8 +59,8 @@ pub enum Command {
     PrepareOwnDevices,
     /// Explicit bounded Wi-Fi search.
     FindOwnDevices,
-    /// Browse named LAN receivers without publishing or signing in.
-    FindPublicDevices,
+    /// Browse nearby receivers and refresh private discovery when signed in.
+    FindNearbyDevices,
     /// End the passive public search.
     StopPublicSearch,
     /// Start one public reception with mandatory comparison.

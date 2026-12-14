@@ -8,6 +8,7 @@ pub(crate) struct Radio {
     wake: Option<WakeAdvertisement>,
     scan_retry: Instant,
     wake_retry: Instant,
+    last_status: Option<(ScanState, Option<WakeState>, bool)>,
 }
 impl Default for Radio {
     fn default() -> Self {
@@ -16,17 +17,39 @@ impl Default for Radio {
             wake: None,
             scan_retry: Instant::now(),
             wake_retry: Instant::now(),
+            last_status: None,
         }
     }
 }
 impl Radio {
     pub(crate) fn stop(&mut self) {
-        self.scan = None;
-        self.wake = None;
+        if self.scan.take().is_some() {
+            self.scan_retry = Instant::now() + Duration::from_secs(1);
+        }
+        self.withdraw_wake();
+        self.last_status = None;
+    }
+    fn withdraw_wake(&mut self) {
+        if self.wake.take().is_some() {
+            // Deliberate withdrawal is not an adapter failure. Allow BlueZ
+            // to release the lease without a 30 s dead period on return.
+            self.wake_retry = Instant::now() + Duration::from_secs(1);
+        }
+    }
+    /// A manual refresh requests a new silent initiation, not just another
+    /// Wi-Fi query. Registration remains gated by update() below.
+    pub(crate) fn refresh(&mut self) {
+        if self
+            .wake
+            .as_ref()
+            .is_some_and(|w| w.state() == WakeState::Advertising)
+        {
+            self.withdraw_wake();
+        }
     }
     pub(crate) fn update(&mut self, service: &mut Service, live: bool, foreground: bool) -> Text {
         let enabled = live
-            && service.continuous_discovery()
+            && service.own_discovery_requested()
             && service.account_status() == AccountStatus::Authorized
             && matches!(service.private_status(), PrivateStatus::Ready(_));
         if !enabled {
@@ -47,8 +70,13 @@ impl Radio {
                 service.observe_bluetooth(&data);
             }
         }
-        if !foreground || service.transfer_busy() || state != ScanState::Scanning {
-            self.wake = None;
+        // BlueZ advertising and scanning are independent adapter capabilities.
+        // The lease itself checks Powered and never switches Bluetooth on.
+        if !foreground
+            || service.transfer_busy()
+            || matches!(state, ScanState::PoweredOff | ScanState::MissingBundle)
+        {
+            self.withdraw_wake();
         } else {
             if self
                 .wake
@@ -61,6 +89,14 @@ impl Radio {
             if self.wake.is_none() && Instant::now() >= self.wake_retry {
                 self.wake = WakeAdvertisement::start();
                 self.wake_retry = Instant::now() + Duration::from_secs(30);
+            }
+        }
+        let wake = self.wake.as_ref().map(WakeAdvertisement::state);
+        let status = (state, wake, foreground);
+        if self.last_status != Some(status) {
+            self.last_status = Some(status);
+            if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
+                eprintln!("discovery: BLE scan={state:?} wake={wake:?} foreground={foreground}");
             }
         }
         if matches!(state, ScanState::Unavailable | ScanState::PoweredOff)

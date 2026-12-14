@@ -50,8 +50,9 @@ export component SendPage inherits ScrollView {
                     clicked => { if root.state.public-search { Actions.action(Action.stop-search); } else { Actions.action(Action.find-public); } }
                 }
             }
-            Body { text: I18n.tr("Choose Everyone on the other device and use the same Wi-Fi. Names are unverified. The file name and size are shared before you compare codes."); }
-            if root.state.public-search && root.state.public-devices.length == 0 : LinearProgressIndicator { indeterminate: true; }
+            if root.state.account-authorized : Body { text: I18n.tr("Search also checks your devices below. They do not need Everyone visibility."); }
+            Body { text: I18n.tr("For other devices, choose Everyone on the same Wi-Fi. Public names are unverified. File name and size are shared before code comparison."); }
+            if root.state.public-search && root.state.public-devices.length == 0 && root.state.own-devices.length == 0 : LinearProgressIndicator { indeterminate: true; }
             for device[index] in root.state.public-devices : Card {
                 HorizontalLayout {
                     Heading { text: device; }
@@ -76,7 +77,7 @@ export component SendPage inherits ScrollView {
                 Body { text: device; }
                 Body { text: I18n.tr("Found over Bluetooth, waiting for Wi-Fi"); }
             }
-            if root.state.own-devices.length == 0 : Body { text: root.state.discovery-status; }
+            if root.state.own-devices.length == 0 : Body { text: root.state.discovery-available ? root.state.discovery-status : root.state.private-status; }
             Body { text: root.state.bluetooth-status; }
         }
     }

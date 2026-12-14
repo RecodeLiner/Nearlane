@@ -3,6 +3,53 @@
 Scope: find a background Android device with Bluetooth,
 then transfer files over Wi-Fi. No Bluetooth file socket or network upgrade.
 
+## Windows FastInit comparison
+
+The Google update response for the supplied bootstrapper again selected
+1.0.2757.0. Setup, MSI and NearbyShareExe matched the hashes in
+[the artifact chain](2026-11-14-auth.md). No Windows code was executed.
+
+Static inference for that PE only (RVAs): the Windows FastInit beacon setup
+at 0x4a482e initializes the two optional sections as absent and power to -66;
+0x4a494e sets the two final flags to 1 and 0 before calling the writer at
+0x4a3600. The writer emits the little-endian FE2C UUID, model ID, mode byte,
+negated power, two nine-byte slots (zero when absent), and flags in bits 7/6.
+The resulting **silent** variant has 24 bytes after the UUID, power 0x42 and
+footer 0x80. Nearlane now requests that variant as Service Data alone. The
+first extended trial had power zero. The compact trial below omitted the slots
+and footer. Neither elicited a usable remote endpoint in the reported tests.
+
+This is not a capture. Neither mode selection at runtime nor an Android DNS-SD
+response follows from static analysis. Windows also contains BLE GATT socket,
+Bluetooth Classic and Wi-Fi LAN discovery paths; their presence does not tell
+us which path a particular transfer uses. Nearlane still requires a verified
+LAN destination for private sending.
+
+## Earlier compact silent FastInit trial
+
+The desktop previously requested both the FE2C UUID list entry and FE2C service data
+in its BlueZ broadcast. The former 24-byte payload plus its AD header and UUID
+used 28 bytes before adding the separate 4-byte UUID list, exceeding the
+31-byte legacy limit. The compact silent V1 payload is five bytes including
+model ID, silent metadata and adjusted power magnitude 66. It contains no
+certificate claim, UWB address, extended advertising flags or account data.
+Wire references: Chromium [advertiser](https://github.com/chromium/chromium/blob/41758c220e7cb89230f60c5061e840844472d8f1/chrome/browser/nearby_sharing/fast_initiation/fast_initiation_advertiser.cc)
+and [test vectors](https://github.com/chromium/chromium/blob/41758c220e7cb89230f60c5061e840844472d8f1/chrome/browser/nearby_sharing/fast_initiation/fast_initiation_advertiser_unittest.cc).
+A BlueZ registration or mock test does not prove that the phone received it
+or that Android will publish a private LAN endpoint.
+
+## Linux service-data filtering
+
+BlueZ 5.87 checks the `UUIDs` discovery filter against the EIR service list
+([adapter.c](https://github.com/bluez/bluez/blob/5.87/src/adapter.c), `is_filter_match`).
+The parser stores Service Data separately
+([eir.c](https://github.com/bluez/bluez/blob/5.87/src/eir.c), `eir_parse_sd`).
+A packet with FEF3 only in Service Data can thus be excluded before the app sees it.
+The Linux adapter uses bluez-async directly for LE-only discovery, checks
+FEF3 in process and forwards only bounded packets. A certificate match can
+restart an empty backed-off mDNS watch but is not a Wi-Fi address. This is a
+filtering fix, not proof that a particular Android device emits such a packet.
+
 ## Adapter migration - 2026-11-17
 
 The Qt adapter described below records the original implementation and hardware

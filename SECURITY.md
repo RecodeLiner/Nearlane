@@ -220,7 +220,9 @@ file was received and opens after mutual private verification and receiver accep
 The phone advertised version 4 and closed without a file receipt. Screen-off Wi-Fi
 bootstrap and large-file Android delivery are not verified.
 
-The platform btleplug adapter supplies only bounded FEF3 hints, matched to current own-device
+On Linux the BlueZ adapter requests LE transport only and filters FEF3 in
+process because an advertised service-data UUID need not appear in the UUID
+list. Other platforms use btleplug. Only bounded FEF3 hints are forwarded, matched to current own-device
 certificates in Rust before a name is exposed. Bluetooth local names/addresses
 are not trusted and no BLE-only hint is a send target. Full Wi-Fi live proofs
 remain required. Linux's optional silent FE2C discovery signal carries no account

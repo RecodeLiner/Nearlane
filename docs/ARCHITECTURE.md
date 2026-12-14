@@ -27,8 +27,8 @@ artifacts, and builds independent units in parallel. Incremental compilation is
 used by the dev profile. The Slint package builds independently with Rust 1.95
 or later and uses Winit with FemtoVG and software rendering.
 
-Bluetooth discovery uses btleplug in the platform crate, selecting BlueZ,
-CoreBluetooth or Windows native APIs. The application coordinates its lifetime;
+Bluetooth discovery uses bluez-async on Linux for LE-only discovery with
+local FEF3 service-data filtering, and btleplug on other platforms. The application coordinates its lifetime;
 the desktop view only receives its status. Bounded BLE packet decoding, trusted hint
 matching and all file policy stay in portable Rust. The optional raw wake beacon
 is a separate platform adapter; macOS does not falsely inherit Linux capability.

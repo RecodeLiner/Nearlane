@@ -1,6 +1,7 @@
 //! Portable Nearby advertisement observation. Never pairs, connects, powers a radio
 //! on, or treats a local device name as an authenticated identity.
 use base64::{Engine as _, engine::general_purpose::URL_SAFE};
+#[cfg(not(target_os = "linux"))]
 use btleplug::{
     api::{Central, CentralEvent, CentralState, Manager as _, Peripheral, ScanFilter},
     platform::Manager,
@@ -103,37 +104,66 @@ fn has_bluetooth_bundle() -> bool {
             info.len() <= 65536 && info.contains("NSBluetoothAlwaysUsageDescription")
         })
 }
-async fn bounded<T>(
-    future: impl std::future::Future<Output = btleplug::Result<T>>,
-) -> Result<T, ()> {
+async fn bounded<T, E>(future: impl std::future::Future<Output = Result<T, E>>) -> Result<T, ()> {
     tokio::time::timeout(Duration::from_secs(3), future)
         .await
         .map_err(|_| ())?
         .map_err(|_| ())
 }
+#[cfg(target_os = "linux")]
+fn linux_filter() -> bluez_async::DiscoveryFilter {
+    // BlueZ is_filter_match checks EIR UUID lists, not Service Data. An
+    // Android fast packet can fill the entire advertisement with AD 0x16.
+    // Limit discovery to LE and select FEF3 locally, without Classic inquiry.
+    bluez_async::DiscoveryFilter {
+        transport: Some(bluez_async::Transport::Le),
+        duplicate_data: Some(true),
+        ..Default::default()
+    }
+}
+
 async fn scan(
     stop: Arc<AtomicBool>,
     state: Arc<AtomicU8>,
     tx: mpsc::SyncSender<Vec<u8>>,
 ) -> Result<(), ()> {
-    let manager = bounded(Manager::new()).await?;
-    let adapter = bounded(manager.adapters())
-        .await?
-        .into_iter()
-        .next()
-        .ok_or(())?;
-    if matches!(
-        bounded(adapter.adapter_state()).await?,
-        CentralState::PoweredOff
-    ) {
-        state.store(2, Ordering::Release);
-        return Ok(());
-    }
-    let mut events = bounded(adapter.events()).await?;
-    bounded(adapter.start_scan(ScanFilter {
-        services: vec![SERVICE],
-    }))
-    .await?;
+    #[cfg(target_os = "linux")]
+    use bluez_async::{AdapterEvent, BluetoothEvent, BluetoothSession, DeviceEvent};
+    #[cfg(target_os = "linux")]
+    let (session, adapter, mut events) = {
+        let (_connection, session) = bounded(BluetoothSession::new()).await?;
+        let adapters = bounded(session.get_adapters()).await?;
+        let Some(adapter) = adapters.into_iter().find(|a| a.powered) else {
+            state.store(2, Ordering::Release);
+            return Ok(());
+        };
+        let events = bounded(session.adapter_event_stream(&adapter.id)).await?;
+        bounded(session.start_discovery_on_adapter_with_filter(&adapter.id, &linux_filter()))
+            .await?;
+        (session, adapter.id, events)
+    };
+    #[cfg(not(target_os = "linux"))]
+    let (adapter, mut events) = {
+        let manager = bounded(Manager::new()).await?;
+        let adapter = bounded(manager.adapters())
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(())?;
+        if matches!(
+            bounded(adapter.adapter_state()).await?,
+            CentralState::PoweredOff
+        ) {
+            state.store(2, Ordering::Release);
+            return Ok(());
+        }
+        let events = bounded(adapter.events()).await?;
+        bounded(adapter.start_scan(ScanFilter {
+            services: vec![SERVICE],
+        }))
+        .await?;
+        (adapter, events)
+    };
     state.store(1, Ordering::Release);
     let mut seen = HashSet::new();
     let mut epoch = Instant::now();
@@ -153,6 +183,39 @@ async fn scan(
         if processed > 8192 {
             continue;
         }
+        #[cfg(target_os = "linux")]
+        let data = match event {
+            BluetoothEvent::Adapter {
+                event: AdapterEvent::Powered { powered: false },
+                ..
+            } => {
+                state.store(2, Ordering::Release);
+                break;
+            }
+            BluetoothEvent::Device {
+                event: DeviceEvent::ServiceData { service_data },
+                ..
+            } => packet(service_data.get(&SERVICE).map(Vec::as_slice), false, None),
+            BluetoothEvent::Device {
+                id,
+                event: DeviceEvent::Discovered | DeviceEvent::Services { .. },
+            } => {
+                // The initial data may arrive in InterfacesAdded only. This
+                // reads local BlueZ properties, never connects to a peripheral.
+                bounded(session.get_device_info(&id))
+                    .await
+                    .ok()
+                    .and_then(|p| {
+                        packet(
+                            p.service_data.get(&SERVICE).map(Vec::as_slice),
+                            p.services.contains(&SERVICE),
+                            p.name.as_deref(),
+                        )
+                    })
+            }
+            _ => None,
+        };
+        #[cfg(not(target_os = "linux"))]
         let data = match event {
             CentralEvent::StateUpdate(CentralState::PoweredOff) => {
                 state.store(2, Ordering::Release);
@@ -182,18 +245,21 @@ async fn scan(
             }
             _ => None,
         };
-        if let Some(data) = data.filter(|p| matches!(p.len(), 25 | 27))
+        if let Some(data) = data.filter(|p| (25..=27).contains(&p.len()))
             && seen.len() < 512
             && seen.insert(data.clone())
         {
             let _ = tx.try_send(data);
         }
     }
+    #[cfg(target_os = "linux")]
+    let _ = bounded(session.stop_discovery_on_adapter(&adapter)).await;
+    #[cfg(not(target_os = "linux"))]
     let _ = bounded(adapter.stop_scan()).await;
     Ok(())
 }
 fn packet(data: Option<&[u8]>, service_present: bool, name: Option<&str>) -> Option<Vec<u8>> {
-    if let Some(data) = data.filter(|d| matches!(d.len(), 25 | 27)) {
+    if let Some(data) = data.filter(|d| (25..=27).contains(&d.len())) {
         return Some(data.to_vec());
     }
     // Apple Nearby advertising encodes service data in the local name. That
@@ -202,11 +268,20 @@ fn packet(data: Option<&[u8]>, service_present: bool, name: Option<&str>) -> Opt
     URL_SAFE
         .decode(name)
         .ok()
-        .filter(|d| matches!(d.len(), 25 | 27))
+        .filter(|d| (25..=27).contains(&d.len()))
 }
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_accepts_service_data_without_a_separate_uuid_list() {
+        let filter = linux_filter();
+        assert_eq!(filter.transport, Some(bluez_async::Transport::Le));
+        assert!(filter.service_uuids.is_empty());
+        assert_eq!(packet(Some(&[1; 27]), false, None), Some(vec![1; 27]));
+        assert!(packet(None, false, Some("unrelated")).is_none());
+    }
     #[test]
     fn name_fallback_requires_nearby_uuid_and_exact_packet_size() {
         let bytes = [7; 25];
@@ -215,5 +290,7 @@ mod tests {
         assert!(packet(None, false, Some(&name)).is_none());
         assert!(packet(None, true, Some("My phone")).is_none());
         assert!(packet(Some(&[0; 24]), true, None).is_none());
+        assert_eq!(packet(Some(&[2; 26]), false, None), Some(vec![2; 26]));
+        assert!(packet(Some(&[0; 28]), false, None).is_none());
     }
 }

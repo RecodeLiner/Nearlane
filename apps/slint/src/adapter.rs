@@ -32,7 +32,7 @@ pub(crate) fn actions(
             Action::RestoreSignIn => Command::RestoreSignIn,
             Action::PrepareDevices => Command::PrepareOwnDevices,
             Action::FindDevices => Command::FindOwnDevices,
-            Action::FindPublic => Command::FindPublicDevices,
+            Action::FindPublic => Command::FindNearbyDevices,
             Action::StopSearch => Command::StopPublicSearch,
             Action::ReceivePublic => Command::ReceivePublic,
             Action::StopPublic => Command::StopPublic,

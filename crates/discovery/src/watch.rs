@@ -25,15 +25,52 @@ impl Watch {
         if certificates.len() > 256 {
             return Err(DiscoveryError::Limit);
         }
-        let certificates: Vec<_> = certificates
-            .into_iter()
-            .filter(|c| c.for_own_device() && c.valid_at(now))
-            .collect();
-        if certificates.is_empty() {
+        // Keep the account's upcoming rotation keys. identify() checks the
+        // validity window at each announcement, not just at watch startup.
+        if !certificates
+            .iter()
+            .any(|c| c.for_own_device() && c.valid_at(now))
+        {
             return Err(DiscoveryError::NoCertificates);
         }
+        // Local receivers are deliberately not in the peer certificate cache.
+        // Classify their echo separately without logging addresses or names.
+        let diagnostics = std::env::var_os("NEARLANE_DIAGNOSTICS").map(|_| {
+            let active = certificates
+                .iter()
+                .filter(|c| c.for_own_device() && c.valid_at(now))
+                .count();
+            eprintln!("discovery: active peer certificates={active}");
+            if_addrs::get_if_addrs().ok()
+        });
         Self::spawn(
-            move |info, ty| identify(info, ty, &certificates),
+            move |info, ty| {
+                let device = identify(info, ty, &certificates);
+                if let Some(interfaces) = &diagnostics {
+                    let addresses = info.get_addresses_v4();
+                    let source = match interfaces {
+                        _ if addresses.is_empty() => "no-ipv4",
+                        None => "unknown",
+                        Some(local) if local.iter().any(|i| matches!(i.ip(),std::net::IpAddr::V4(ip) if addresses.contains(&ip))) => "local",
+                        Some(_) => "remote",
+                    };
+                    let result = if device.is_some() {
+                        "matched"
+                    } else if source == "local" {
+                        "self-address"
+                    } else if let Some((ad, _)) = resolve_lan(info, ty) {
+                        if ad.untrusted_name.is_some() {
+                            "named-unmatched"
+                        } else {
+                            "private-unmatched"
+                        }
+                    } else {
+                        "invalid-or-unroutable"
+                    };
+                    eprintln!("discovery: LAN source={source} result={result}");
+                }
+                device
+            },
             OwnDevice::is_recent,
         )
     }
@@ -104,13 +141,19 @@ fn run<T: Clone>(
                 match event {
                     ServiceEvent::ServiceResolved(info) => {
                         let name = info.get_fullname();
-                        devices.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
                         if let Some(device) = resolve(&info, &ty) {
-                            if devices.len() < 32 {
+                            if let Some((_, old)) = devices
+                                .iter_mut()
+                                .find(|(n, _)| n.eq_ignore_ascii_case(name))
+                            {
+                                *old = device;
+                            } else if devices.len() < 32 {
                                 devices.push((name.into(), device));
                             } else {
                                 return Err(DiscoveryError::Limit);
                             }
+                        } else {
+                            devices.retain(|(n, _)| !n.eq_ignore_ascii_case(name));
                         }
                     }
                     ServiceEvent::ServiceRemoved(_, name) => {

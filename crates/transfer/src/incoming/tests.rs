@@ -210,7 +210,7 @@ fn reject_entire_batch_if_one_name_or_the_aggregate_size_is_invalid() {
         };
         let bytes =
             wire::encode_share(&ShareMessage::Introduction(vec![first.clone(), other])).unwrap();
-        assert!(parse_offer(&bytes).is_err());
+        assert!(wire::decode_share(&bytes).and_then(parse_offer).is_err());
     }
 }
 
@@ -425,6 +425,15 @@ fn file_bytes_before_local_consent_are_rejected_without_a_temporary_file() {
 
 #[test]
 fn android_sender_acceptance_and_repeated_offer_cannot_replace_local_consent() {
+    android_acceptance_order(false);
+}
+
+#[test]
+fn android_accept_before_introduction_still_requires_local_consent() {
+    android_acceptance_order(true);
+}
+
+fn android_acceptance_order(early: bool) {
     let directory = tempfile::tempdir().unwrap();
     let (receiver, receiver_public) = identity("PC");
     let (sender, sender_public) = identity("Phone");
@@ -458,6 +467,11 @@ fn android_sender_acceptance_and_repeated_offer_cannot_replace_local_consent() {
         session
             .verify(&sender.certificate, &receiver_public, PeerRole::Sender)
             .unwrap();
+        if early {
+            session
+                .send_bytes(wire::encode_share(&ShareMessage::Accepted).unwrap())
+                .unwrap();
+        }
         let offer = crate::FileOffer {
             name: "consented.txt".into(),
             size: 4,

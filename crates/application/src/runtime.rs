@@ -105,10 +105,16 @@ impl Runtime {
             Command::PrepareOwnDevices => {
                 let _ = self.service.prepare_own_devices();
             }
-            Command::FindOwnDevices => self.service.find_own_devices(),
-            Command::FindPublicDevices => {
+            Command::FindOwnDevices => {
                 if self.live {
-                    self.service.find_public_devices();
+                    self.service.refresh_own_devices();
+                    self.radio.refresh();
+                }
+            }
+            Command::FindNearbyDevices => {
+                if self.live {
+                    self.service.find_nearby_devices();
+                    self.radio.refresh();
                 }
             }
             Command::StopPublicSearch => self.service.stop_public_search(),

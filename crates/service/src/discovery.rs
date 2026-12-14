@@ -43,6 +43,7 @@ impl DiscoveryStatus {
 pub(crate) struct Discovery {
     pub(crate) search: Option<Search>,
     pub(crate) watch: Option<nearlane_discovery::Watch>,
+    refresh_until: Option<std::time::Instant>,
     pub(crate) devices: Vec<OwnDevice>,
     pub(crate) status: DiscoveryStatus,
     pub(crate) bluetooth: Vec<BleObservation>,
@@ -61,11 +62,31 @@ impl Discovery {
     pub(crate) fn reset(&mut self) {
         *self = Self::default();
     }
-    pub(crate) fn poll(&mut self) {
+    pub(crate) fn refresh(&mut self, now: std::time::Instant) {
+        self.refresh_until = Some(now + std::time::Duration::from_secs(20));
+    }
+    pub(crate) fn requested(&self, background: bool, nearby: bool) -> bool {
+        background || nearby || self.refresh_until.is_some()
+    }
+    pub(crate) fn poll(&mut self, now: std::time::Instant, background: bool, nearby: bool) {
+        if self.refresh_until.is_some_and(|until| now >= until) {
+            self.refresh_until = None;
+            if !self.requested(background, nearby) {
+                // Leave verified results selectable until their freshness limit.
+                self.watch = None;
+            }
+            if self.status == DiscoveryStatus::Searching && self.search.is_none() {
+                self.status = DiscoveryStatus::Found(self.devices.len());
+            }
+        }
         if let Some(watch) = &self.watch {
             match watch.snapshot() {
                 Ok(devices) => {
-                    self.status = DiscoveryStatus::Found(devices.len());
+                    self.status = if self.refresh_until.is_some() && devices.is_empty() {
+                        DiscoveryStatus::Searching
+                    } else {
+                        DiscoveryStatus::Found(devices.len())
+                    };
                     self.devices = devices;
                 }
                 Err(error) => {
@@ -77,6 +98,10 @@ impl Discovery {
             return;
         }
         let Some(result) = self.search.as_ref().and_then(Search::poll) else {
+            self.devices.retain(OwnDevice::is_recent);
+            if matches!(self.status, DiscoveryStatus::Found(_)) {
+                self.status = DiscoveryStatus::Found(self.devices.len());
+            }
             return;
         };
         self.search = None;
@@ -90,5 +115,28 @@ impl Discovery {
                 self.devices.clear();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn nearby_search_and_manual_refresh_do_not_require_background_discovery() {
+        let mut discovery = Discovery::default();
+        assert!(!discovery.requested(false, false));
+        assert!(discovery.requested(false, true));
+        let start = Instant::now();
+        discovery.refresh(start);
+        discovery.status = DiscoveryStatus::Searching;
+        discovery.poll(start + Duration::from_secs(19), false, false);
+        assert!(discovery.requested(false, false));
+        discovery.poll(start + Duration::from_secs(20), false, false);
+        assert_eq!(discovery.status, DiscoveryStatus::Found(0));
+        assert!(!discovery.requested(false, false));
+        assert!(discovery.requested(true, false));
+        assert!(discovery.requested(false, true));
     }
 }

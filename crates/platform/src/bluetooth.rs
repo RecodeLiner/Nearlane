@@ -24,14 +24,14 @@ pub enum WakeState {
     Unavailable,
 }
 /// A silent Nearby initiation packet. No device name, account key or notify bit.
-/// Layout facts: Google's public FastInitBleBeacon API, revision 770a030b.
+/// Extended V1 service data (without UUID), inferred from the Windows
+/// 1.0.2757.0 beacon writer. See docs/research/bluetooth.md for provenance.
 pub fn silent_initiation_data() -> [u8; 24] {
     let mut data = [0; 24];
-    data[..4].copy_from_slice(&[0xfc, 0x12, 0x8e, 0x04]);
-    // Google's FastInit V1 final field: require_bt_advertising (MSB), then
-    // self_only_advertising and six reserved bits. Ask the phone to publish its
-    // connection endpoint while keeping silent type and no certificate claim.
-    data[23] = 0x80;
+    data[..3].copy_from_slice(&[0xfc, 0x12, 0x8e]);
+    data[3] = 1 << 2; // Silent; no sender certificate or UWB fields enabled.
+    data[4] = 66; // Power magnitude metadata, not an adapter setting.
+    data[23] = 1 << 7; // Request Bluetooth advertising, not self-only.
     data
 }
 /// Whether this adapter can emit the required service data. CoreBluetooth scan
@@ -103,8 +103,10 @@ mod tests {
         let data = super::silent_initiation_data();
         assert_eq!(&data[..3], &[0xfc, 0x12, 0x8e]);
         assert_eq!(data[3], 4);
-        assert!(data[4..23].iter().all(|b| *b == 0));
+        assert_eq!(data[4], 66);
+        assert_eq!(&data[5..23], &[0; 18]);
         assert_eq!(data[23], 0x80);
-        assert_eq!(data.len() + 4, 28); // AD header and UUID fit legacy 31-byte budget.
+        // Flags plus one 16-bit Service Data element fit the legacy limit.
+        assert_eq!(3 + 4 + data.len(), 31);
     }
 }

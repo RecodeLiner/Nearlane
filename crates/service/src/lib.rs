@@ -168,7 +168,11 @@ impl Service {
     pub fn poll_account(&mut self) {
         self.account.poll();
         if self.account.status() == AccountStatus::Authorized {
-            self.discovery.poll();
+            self.discovery.poll(
+                std::time::Instant::now(),
+                self.continuous_discovery,
+                self.searching_public(),
+            );
         } else {
             self.pending_send = None;
             self.discovery.reset();
@@ -233,7 +237,7 @@ impl Service {
             self.private_setup_started = true;
             let _ = self.account.prepare_own_devices();
         }
-        if self.continuous_discovery
+        if self.own_discovery_requested()
             && self.account.status() == AccountStatus::Authorized
             && matches!(self.account.private_status(), PrivateStatus::Ready(_))
             && self.discovery.watch.is_none()
@@ -247,9 +251,17 @@ impl Service {
                 .into_iter()
                 .filter(|c| !self.account.is_local_certificate(c.id()))
                 .collect();
+            if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
+                eprintln!("discovery: starting private LAN watch");
+            }
             match nearlane_discovery::Watch::start(certificates) {
                 Ok(watch) => self.discovery.watch = Some(watch),
-                Err(error) => self.discovery.status = DiscoveryStatus::Failed(error),
+                Err(error) => {
+                    if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
+                        eprintln!("discovery: private watch failed {error:?}");
+                    }
+                    self.discovery.status = DiscoveryStatus::Failed(error);
+                }
             }
         }
         if let Some((peer, deadline)) = self.pending_send.clone() {
@@ -283,6 +295,32 @@ impl Service {
         self.discovery.reset();
         self.private_setup_started = true;
         self.account.prepare_own_devices()
+    }
+
+    /// Desktop refresh streams verified candidates immediately. The CLI keeps
+    /// its separate, bounded search so it can check for ambiguous names.
+    pub fn refresh_own_devices(&mut self) {
+        if self.account.status() != AccountStatus::Authorized || self.transfer_busy() {
+            return;
+        }
+        self.discovery.refresh(std::time::Instant::now());
+        self.restart_empty_watch();
+    }
+
+    fn restart_empty_watch(&mut self) {
+        // Force a new mDNS query after the browser has backed off. Don't
+        // discard active destinations or the independent BLE observations.
+        if !self.discovery.devices.iter().any(|d| d.is_recent()) {
+            self.discovery.watch = None;
+            self.discovery_retry = std::time::Instant::now();
+        }
+    }
+
+    /// A foreground search temporarily enables private discovery without
+    /// changing the saved background setting or the receiver's visibility.
+    pub fn own_discovery_requested(&self) -> bool {
+        self.discovery
+            .requested(self.continuous_discovery, self.searching_public())
     }
 
     /// Search only for advertisements matching the signed-in account's cache.
@@ -360,7 +398,7 @@ impl Service {
     /// Bounded BLE hint input from an OS adapter. It never creates a routable
     /// transfer target; Wi-Fi discovery and live proofs are still required.
     pub fn observe_bluetooth(&mut self, data: &[u8]) {
-        if !self.continuous_discovery
+        if !self.own_discovery_requested()
             || self.account.status() != AccountStatus::Authorized
             || !matches!(self.account.private_status(), PrivateStatus::Ready(_))
         {
@@ -374,6 +412,15 @@ impl Service {
             .collect::<Vec<_>>();
         if let Some((certificate, name)) = nearlane_discovery::match_bluetooth(data, &certificates)
         {
+            // An authenticated BLE sighting can arrive after mDNS has backed
+            // off. Requery an empty watch, but never turn the hint into a
+            // connection target or interrupt a fresh LAN query.
+            if self.discovery.watch.is_some()
+                && self.discovery.devices.is_empty()
+                && std::time::Instant::now() >= self.discovery_retry
+            {
+                self.restart_empty_watch();
+            }
             self.discovery
                 .bluetooth
                 .retain(|d| d.seen.elapsed() < std::time::Duration::from_secs(120));
@@ -429,9 +476,11 @@ impl Service {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     }
-    /// Explicit, short-lived passive browse for named LAN peers, without publishing.
-    pub fn find_public_devices(&mut self) {
-        self.stop_public_search();
+    /// Search both scopes. Named LAN peers never enter the authenticated list.
+    pub fn find_nearby_devices(&mut self) {
+        self.public_watch = None;
+        self.public_devices.clear();
+        self.restart_empty_watch();
         match nearlane_discovery::Watch::public() {
             Ok(watch) => {
                 self.public_watch = Some((
@@ -442,10 +491,13 @@ impl Service {
             Err(error) => self.transfers.message = error.text(),
         }
     }
-    /// Forget all unauthenticated destinations when search stops.
+    /// End the combined foreground browse without disabling private background discovery.
     pub fn stop_public_search(&mut self) {
         self.public_watch = None;
         self.public_devices.clear();
+        if !self.own_discovery_requested() && self.discovery.watch.is_some() {
+            self.discovery.reset();
+        }
     }
     /// Whether a public LAN browse is running.
     pub fn searching_public(&self) -> bool {

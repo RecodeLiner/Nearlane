@@ -687,10 +687,6 @@
       <translation>Check contacts support</translation>
     </message>
     <message>
-      <source>Choose Everyone on the other device and use the same Wi-Fi. Names are unverified. The file name and size are shared before you compare codes.</source>
-      <translation>Choose Everyone on the other device and use the same Wi-Fi. Names are unverified. The file name and size are shared before you compare codes.</translation>
-    </message>
-    <message>
       <source>Choose another file</source>
       <translation>Choose another file</translation>
     </message>
@@ -741,6 +737,10 @@
     <message>
       <source>Find devices in the background</source>
       <translation>Find devices in the background</translation>
+    </message>
+    <message>
+      <source>For other devices, choose Everyone on the same Wi-Fi. Public names are unverified. File name and size are shared before code comparison.</source>
+      <translation>For other devices, choose Everyone on the same Wi-Fi. Public names are unverified. File name and size are shared before code comparison.</translation>
     </message>
     <message>
       <source>Found over Bluetooth, waiting for Wi-Fi</source>
@@ -813,6 +813,10 @@
     <message>
       <source>Search</source>
       <translation>Search</translation>
+    </message>
+    <message>
+      <source>Search also checks your devices below. They do not need Everyone visibility.</source>
+      <translation>Search also checks your devices below. They do not need Everyone visibility.</translation>
     </message>
     <message>
       <source>Select a local OAuth JSON file. Its application parameters will be saved privately for future launches.</source>

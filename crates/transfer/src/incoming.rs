@@ -478,11 +478,24 @@ impl Context {
             ),
         };
         session.begin_receive_consent();
-        let introduction = session.read_bytes().map_err(protocol)?;
-        if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
-            eprintln!("receiver: {}", wire::diagnostic_share_shape(&introduction));
+        let mut read_control = || {
+            let bytes = session.read_bytes().map_err(protocol)?;
+            if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
+                eprintln!("receiver: {}", wire::diagnostic_share_shape(&bytes));
+            }
+            Ok::<_, ReceiveFailure>(wire::decode_share(&bytes))
+        };
+        // Android self-share can send its own ACCEPT before the introduction.
+        // Ignore exactly one after mutual verification. It never authorizes
+        // content, extends the deadline or substitutes for the local decision.
+        let mut message = read_control()?;
+        if matches!(self.trust, Trust::Own(..)) && matches!(message, Ok(ShareMessage::Accepted)) {
+            message = read_control()?;
         }
-        let (offers, total) = parse_offer(&introduction).map_err(|error| {
+        if matches!(message, Ok(ShareMessage::Cancel | ShareMessage::Rejected)) {
+            return Err(ReceiveFailure::Cancelled);
+        }
+        let (offers, total) = message.and_then(parse_offer).map_err(|error| {
             if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
                 eprintln!("receiver: introduction rejected {error:?}");
             }
@@ -618,8 +631,8 @@ impl Context {
         Ok(false)
     }
 }
-fn parse_offer(bytes: &[u8]) -> Result<(Vec<crate::FileOffer>, u64), wire::WireError> {
-    let ShareMessage::Introduction(files) = wire::decode_share(bytes)? else {
+fn parse_offer(message: ShareMessage) -> Result<(Vec<crate::FileOffer>, u64), wire::WireError> {
+    let ShareMessage::Introduction(files) = message else {
         return Err(wire::WireError::Unsupported);
     };
     let mut total = 0u64;

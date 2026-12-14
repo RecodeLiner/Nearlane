@@ -143,9 +143,10 @@ pub struct OwnDevice {
     discovered: Instant,
 }
 impl OwnDevice {
-    /// Restrict connection attempts to recently observed, matched advertisements.
+    /// Restrict connection attempts to recent matches with still-valid keys.
     pub fn is_recent(&self) -> bool {
         self.discovered.elapsed() <= Duration::from_secs(120)
+            && now_seconds().is_ok_and(|now| self.certificate.valid_at(now))
     }
     /// Certificate-bound discovery destination for the trusted transfer worker.
     /// Keep the address out of UI state and ignore later peer-supplied redirects.
@@ -358,6 +359,9 @@ mod tests {
         )
         .unwrap()
         .as_resolved_service();
+        // The same unnamed Android announcement must be discoverable only
+        // through the private matcher, even during a combined foreground search.
+        assert!(public_device(&info, &ty).is_none());
         assert!(identify(&info, &ty, &[]).is_none());
         let device = identify(&info, &ty, &[Arc::clone(&certificate)]).unwrap();
         assert_eq!(device.name(), "Synthetic phone");

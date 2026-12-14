@@ -3633,6 +3633,7 @@ name = "nearlane-platform"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bluez-async",
  "btleplug",
  "dirs",
  "futures-util",

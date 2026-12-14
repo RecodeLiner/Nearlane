@@ -22,6 +22,7 @@ impl Beacon {
     fn kind(&self) -> &str {
         "broadcast"
     }
+    // The full beacon fits legacy advertising only without a second UUID list.
     #[zbus(property)]
     fn service_data(&self) -> HashMap<String, Value<'_>> {
         HashMap::from([(UUID.into(), Value::from(silent_initiation_data().to_vec()))])
@@ -114,6 +115,9 @@ async fn lease(
     .map_err(|_| ())?
     .map_err(|_| ())?;
     state.store(1, Ordering::Release);
+    if std::env::var_os("NEARLANE_DIAGNOSTICS").is_some() {
+        eprintln!("discovery: registered silent FastInit (FE2C, 24 bytes, power=66, flags=0x80)");
+    }
     let deadline = Instant::now() + Duration::from_secs(600);
     while !stop.load(Ordering::Acquire) && Instant::now() < deadline {
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -179,6 +183,7 @@ mod tests {
             assert!(
                 !properties.contains_key("LocalName") && !properties.contains_key("Discoverable")
             );
+            assert!(!properties.contains_key("ServiceUUIDs"));
             let mut data: HashMap<String, OwnedValue> = properties
                 .remove("ServiceData")
                 .unwrap()

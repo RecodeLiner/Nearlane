@@ -54,6 +54,7 @@ roxmltree = "0.21"
 sys-locale = "0.3"
 open = "5"
 btleplug = "0.13.5"
+bluez-async = "0.9"
 uuid = "1"
 slint = { version = "=1.19.0", default-features = false, features = ["std", "backend-winit", "renderer-software", "renderer-femtovg", "accessibility", "compat-1-2", "system-tray"] }
 slint-build = "=1.19.0"
