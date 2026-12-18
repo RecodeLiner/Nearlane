@@ -9,7 +9,8 @@ Selected Better Together Core Rust components (Google LLC, Apache-2.0) are
 included under third_party/beto. Original copyright notices are preserved.
 https://beto-core.googlesource.com/beto-core/
 Pinned revision: 479289ef072b0880c0347d36937265e44f00f4ee
-Only packaging manifests are adapted; see third_party/beto/README.md and LICENSE.
+Local changes cover packaging and explicit Rust lifetimes. See
+third_party/beto/README.md and LICENSE.
 
 Original wire adapters follow the published google/nearby protobuf schemas
 (Google LLC, Apache-2.0), revision 770a030be8fbebbcda5bf71ba718c35f5350c27c.
@@ -23,8 +24,8 @@ Apache-2.0. These are public test data, not credentials from a real account.
 No proprietary Google binaries/resources, embedded client credentials, or source
 from GPL-only sharing clients are included in this repository.
 
-Slint Material Components 1.1.0 (SixtyFPS GmbH, MIT) are included unmodified under
-third_party/slint-material, with archive provenance and original license.
+Slint Material Components 1.1.0 (SixtyFPS GmbH, MIT) are included under
+third_party/slint-material, with a local elevation shadow fix documented in PROVENANCE.md.
 https://material.slint.dev/
 The Slint 1.19.0 framework is used under its Royalty-free Desktop, Mobile, and
 Web Applications License 2.0, independently of the original Nearlane code's

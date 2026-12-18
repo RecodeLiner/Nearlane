@@ -22,7 +22,7 @@ public OAuth/PKCE specifications; the CLI and frame limits are original.
 | --- | --- |
 | Slint 1.19.0 | Nearlane uses the Royalty-free Desktop, Mobile, and Web Applications License 2.0. The About Nearlane dialog includes AboutSlint and opens from the tray and settings. The package includes the license text. |
 | Slint Material Components 1.1.0 | MIT. The vendored component sources include their original license and archive provenance in third_party/slint-material. |
-| Google Better Together Core | Apache-2.0; selected UKEY2/crypto Rust components incorporated in third_party/beto, pinned to 479289ef072b0880c0347d36937265e44f00f4ee. Original sources/notices are unchanged; packaging manifests are adapted and documented |
+| Google Better Together Core | Apache-2.0; selected UKEY2/crypto Rust components incorporated in third_party/beto, pinned to 479289ef072b0880c0347d36937265e44f00f4ee. Original notices are preserved. Packaging and lifetime changes are documented in third_party/beto/README.md |
 | Google Nearby schemas | Apache-2.0; original Rust adapters follow published field numbers from revision 770a030be8fbebbcda5bf71ba718c35f5350c27c; provenance is recorded in NOTICE and source comments |
 | Google Nearby certificate test vectors | Selected synthetic values adapted from published sharing/certificates/test_util.cc at the same revision, Apache-2.0; original attribution retained in test_vectors.rs and NOTICE |
 | Nearby Identity wire adapters | Original small adapters recording interface facts from the locally examined binary; proprietary descriptors/source are not incorporated. This does not establish permission to use the service |

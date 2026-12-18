@@ -13,6 +13,7 @@ export component Elevation {
     property <bool> dark: Palette.color_scheme == ColorScheme.dark;
 
     outer_shadow := Rectangle {
+        background: root.background;
         border_radius: root.border_radius;
 
         inner_shadow := Rectangle {
